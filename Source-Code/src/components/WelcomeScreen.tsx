@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 
 import { useTheme } from '@/theme/ThemeContext';
+import { FloatingLeaves } from '@/components/FloatingLeaves';
 
 const LEAF_GROW_DURATION = 1150;
 const TITLE_DURATION = 700;
@@ -102,7 +103,8 @@ export function WelcomeScreen({ children }: { children: React.ReactNode }) {
 
   return (
     <View style={styles.root}>
-      {children}
+      <View style={styles.appLayer}>{children}</View>
+      <FloatingLeaves dark={isDark} />
       {visible ? (
         <Animated.View
           pointerEvents="none"
@@ -185,6 +187,10 @@ export function WelcomeScreen({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  appLayer: {
+    flex: 1,
+    zIndex: 1,
   },
   overlay: {
     ...StyleSheet.absoluteFill,

@@ -10,6 +10,7 @@ import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingScreen } from '@/components/feedback/LoadingScreen';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
+import { PageTransition } from '@/components/PageTransition';
 import { spacing } from '@/constants/theme';
 import { DATABASE_NAME } from '@/db/schema';
 import { migrateDbIfNeeded } from '@/db/sqlite';
@@ -37,6 +38,7 @@ function RootNavigator() {
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      <PageTransition />
       <Stack
         screenOptions={{
           headerShown: false,
