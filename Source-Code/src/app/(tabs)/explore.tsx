@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 
@@ -7,19 +8,28 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { OfflineBanner } from '@/components/feedback/OfflineBanner';
 import { PlantCard } from '@/components/plants/PlantCard';
+import { PlantFilterModal } from '@/components/plants/PlantFilterModal';
 import { sunlightIconName } from '@/components/plants/sunlight';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { LoadingIndicator } from '@/components/ui/LoadingIndicator';
 import { TextField } from '@/components/ui/TextField';
-import { spacing } from '@/constants/theme';
+import { radius, spacing } from '@/constants/theme';
+import {
+  SUNLIGHT_FILTER_OPTIONS,
+  countActiveFilterSelections,
+  createEmptyFilterSelection,
+  normalizeSunlightFilter,
+  toggleInList,
+  type PlantFilterSelection,
+  type SunlightFilter,
+} from '@/data/plant-filters';
 import { ensureLocalCatalogSeeded, listPlantsLocal } from '@/db/repositories/plants-repository';
 import { setFavoriteLocal } from '@/db/repositories/favorites-repository';
 import { useLocalUser } from '@/hooks/useLocalUser';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useSync } from '@/sync/SyncContext';
 import { useTheme } from '@/theme/ThemeContext';
-import { SUNLIGHT_CATEGORIES } from '@/types';
 
 export default function ExplorePlantsScreen() {
   const { colors } = useTheme();
@@ -37,19 +47,30 @@ export default function ExplorePlantsScreen() {
   const paramSunlight = typeof params.sunlight === 'string' ? params.sunlight : undefined;
   const paramNonce = typeof params.t === 'string' ? params.t : undefined;
 
-  // Adjust local filter state when navigation params change (React's recommended
-  // render-time state adjustment pattern, avoids cascading effect renders).
+  const initialSunlight = normalizeSunlightFilter(paramSunlight);
+  const initialSelection = (): PlantFilterSelection => ({
+    ...createEmptyFilterSelection(),
+    sunlights: initialSunlight ? [initialSunlight] : [],
+  });
+
+  // Adjust local filter state when navigation params change (render-time adjustment
+  // avoids cascading effects and keeps URL-driven shortcuts in sync).
   const routeParamKey = `${paramQ ?? ''}|${paramSunlight ?? ''}|${paramNonce ?? ''}`;
   const [prevRouteParamKey, setPrevRouteParamKey] = useState(routeParamKey);
   const [search, setSearch] = useState(paramQ ?? '');
-  const [sunlight, setSunlight] = useState<string>(paramSunlight || 'All');
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [applied, setApplied] = useState<PlantFilterSelection>(initialSelection);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   if (prevRouteParamKey !== routeParamKey) {
+    const nextSunlight = normalizeSunlightFilter(paramSunlight);
     setPrevRouteParamKey(routeParamKey);
     setSearch(paramQ ?? '');
-    setSunlight(paramSunlight || 'All');
+    setApplied({
+      ...createEmptyFilterSelection(),
+      sunlights: nextSunlight ? [nextSunlight] : [],
+    });
+    setFilterModalOpen(false);
   }
 
   const {
@@ -61,35 +82,57 @@ export default function ExplorePlantsScreen() {
     () =>
       listPlantsLocal(db, localUserId, {
         query: search,
-        sunlight,
-        favoritesOnly,
+        sunlights: applied.sunlights,
+        soilTypes: applied.soilTypes,
+        waterNeeds: applied.waterNeeds,
+        environments: applied.environments,
+        favoritesOnly: applied.favoritesOnly,
+        limit: 1000,
       }),
-    [localUserId, search, sunlight, favoritesOnly],
-    []
+    [localUserId, search, applied],
+    [],
+    { keepPreviousData: true }
   );
 
-  const { data: counts } = useLiveQuery(
-    async () => {
-      const all = await listPlantsLocal(db, localUserId, { limit: 1000 });
-      const totals: Record<string, number> = { All: all.length };
-      for (const item of all) {
-        if (item.sunlight) {
-          totals[item.sunlight] = (totals[item.sunlight] ?? 0) + 1;
-        }
-      }
-      return totals;
-    },
+  const { data: basePlants } = useLiveQuery(
+    () => listPlantsLocal(db, localUserId, { limit: 2000 }),
     [localUserId],
-    { All: 0 } as Record<string, number>
+    [],
+    { keepPreviousData: true }
   );
 
-  const hasActiveFilters =
-    search.trim().length > 0 || sunlight !== 'All' || favoritesOnly;
+  const totalCount = basePlants.length;
+  const sunlightCounts: Record<SunlightFilter, number> = {
+    'Full sun': 0,
+    'Partial shade': 0,
+    'Full shade': 0,
+  };
+  for (const item of basePlants) {
+    const norm = normalizeSunlightFilter(item.sunlight);
+    if (norm) sunlightCounts[norm] += 1;
+  }
 
-  const clearFilters = useCallback(() => {
+  const activeFilterCount = countActiveFilterSelections(applied);
+  const hasActiveFilters = activeFilterCount > 0 || search.trim().length > 0;
+  const hasFacetFilters =
+    applied.soilTypes.length > 0 ||
+    applied.waterNeeds.length > 0 ||
+    applied.environments.length > 0;
+
+  const clearAllFilters = useCallback(() => {
     setSearch('');
-    setSunlight('All');
-    setFavoritesOnly(false);
+    setApplied(createEmptyFilterSelection());
+  }, []);
+
+  const applyModalFilters = useCallback((next: PlantFilterSelection) => {
+    setApplied({
+      sunlights: [...next.sunlights],
+      soilTypes: [...next.soilTypes],
+      waterNeeds: [...next.waterNeeds],
+      environments: [...next.environments],
+      favoritesOnly: next.favoritesOnly,
+    });
+    setFilterModalOpen(false);
   }, []);
 
   const handleRefresh = useCallback(async () => {
@@ -114,11 +157,22 @@ export default function ExplorePlantsScreen() {
     [db, localUserId, isGuest, triggerDebouncedSync]
   );
 
+  const emptyMessage = (() => {
+    const trimmed = search.trim();
+    if (trimmed && activeFilterCount > 0) {
+      return `No native plants match “${trimmed}” combined with the selected filters. Clear search or remove a filter to broaden results.`;
+    }
+    if (trimmed) {
+      return `No native plants match “${trimmed}”. Search by a different common name or scientific name, or clear your search.`;
+    }
+    return 'No native species match all of the selected filters together. Try removing one filter or clearing all filters.';
+  })();
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <AppHeader
         title="Explore Plants"
-        subtitle={`${plants.length} of ${counts.All ?? 0} native species`}
+        subtitle={`${plants.length} of ${totalCount} native species`}
         showBack={false}
       />
 
@@ -126,17 +180,79 @@ export default function ExplorePlantsScreen() {
         {!isGuest ? <OfflineBanner /> : null}
         <TextField
           label=""
-          placeholder="Search common name, scientific name, family…"
+          placeholder="Search common or scientific name…"
           accessibilityLabel="Search plants"
           value={search}
           onChangeText={setSearch}
           autoCapitalize="none"
+          autoCorrect={false}
           returnKeyType="search"
           leftIcon="search-outline"
-          rightIcon={search ? 'close-circle' : undefined}
+          rightIcon={search.length > 0 ? 'close-circle' : undefined}
           onRightIconPress={() => setSearch('')}
           rightAccessibilityLabel="Clear plant search"
         />
+
+        <View style={styles.toolbarRow}>
+          <Pressable
+            onPress={() => setFilterModalOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Filters"
+            style={({ pressed }) => [
+              styles.filtersButton,
+              {
+                backgroundColor: activeFilterCount > 0 ? colors.primary : colors.surface,
+                borderColor: activeFilterCount > 0 ? colors.primary : colors.border,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name="options-outline"
+              size={16}
+              color={activeFilterCount > 0 ? colors.onPrimary : colors.primaryDark}
+            />
+            <Text
+              style={[
+                styles.filtersButtonText,
+                { color: activeFilterCount > 0 ? colors.onPrimary : colors.text },
+              ]}
+            >
+              Filters
+            </Text>
+            {activeFilterCount > 0 ? (
+              <View style={[styles.countBadge, { backgroundColor: colors.onPrimary }]}>
+                <Text style={[styles.countBadgeText, { color: colors.primary }]}>
+                  {activeFilterCount}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+
+          <FilterChip
+            label="Favourites only"
+            icon={applied.favoritesOnly ? 'heart' : 'heart-outline'}
+            selected={applied.favoritesOnly}
+            onPress={() =>
+              setApplied((prev) => ({ ...prev, favoritesOnly: !prev.favoritesOnly }))
+            }
+          />
+
+          {hasActiveFilters ? (
+            <Pressable
+              onPress={clearAllFilters}
+              accessibilityRole="button"
+              accessibilityLabel="Clear all filters"
+              style={({ pressed }) => [
+                styles.clearAllButton,
+                { borderColor: colors.border, opacity: pressed ? 0.75 : 1 },
+              ]}
+            >
+              <Ionicons name="close-outline" size={15} color={colors.primaryDark} />
+              <Text style={[styles.clearAllText, { color: colors.primaryDark }]}>Clear all</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         <ScrollView
           horizontal
@@ -145,34 +261,69 @@ export default function ExplorePlantsScreen() {
           style={styles.chipScroll}
         >
           <FilterChip
-            label={`All (${counts.All ?? 0})`}
-            selected={sunlight === 'All'}
-            onPress={() => setSunlight('All')}
+            label={`All (${totalCount})`}
+            selected={applied.sunlights.length === 0}
+            onPress={() => setApplied((prev) => ({ ...prev, sunlights: [] }))}
           />
-          {SUNLIGHT_CATEGORIES.map((category) => (
+          {SUNLIGHT_FILTER_OPTIONS.map((option) => (
             <FilterChip
-              key={category}
-              label={`${category} (${counts[category] ?? 0})`}
-              icon={sunlightIconName(category)}
-              selected={sunlight === category}
-              onPress={() => setSunlight(category)}
+              key={option.value}
+              label={`${option.label} (${sunlightCounts[option.value]})`}
+              icon={sunlightIconName(option.value)}
+              selected={applied.sunlights.includes(option.value)}
+              onPress={() =>
+                setApplied((prev) => ({
+                  ...prev,
+                  sunlights: toggleInList(prev.sunlights, option.value),
+                }))
+              }
             />
           ))}
         </ScrollView>
 
-        <View style={styles.secondaryRow}>
-          <View style={styles.secondaryLeft}>
-            <FilterChip
-              label="Favourites only"
-              icon={favoritesOnly ? 'heart' : 'heart-outline'}
-              selected={favoritesOnly}
-              onPress={() => setFavoritesOnly((prev) => !prev)}
-            />
-            {hasActiveFilters ? (
-              <FilterChip label="Clear filters" onPress={clearFilters} />
-            ) : null}
+        {hasFacetFilters ? (
+          <View style={styles.activeChipsWrap}>
+            {applied.soilTypes.map((soil) => (
+              <FilterChip
+                key={`soil-${soil}`}
+                label={`Soil: ${soil}`}
+                icon="close-outline"
+                onPress={() =>
+                  setApplied((prev) => ({
+                    ...prev,
+                    soilTypes: prev.soilTypes.filter((item) => item !== soil),
+                  }))
+                }
+              />
+            ))}
+            {applied.waterNeeds.map((water) => (
+              <FilterChip
+                key={`water-${water}`}
+                label={`Water: ${water}`}
+                icon="close-outline"
+                onPress={() =>
+                  setApplied((prev) => ({
+                    ...prev,
+                    waterNeeds: prev.waterNeeds.filter((item) => item !== water),
+                  }))
+                }
+              />
+            ))}
+            {applied.environments.map((env) => (
+              <FilterChip
+                key={`env-${env}`}
+                label={`Habitat: ${env}`}
+                icon="close-outline"
+                onPress={() =>
+                  setApplied((prev) => ({
+                    ...prev,
+                    environments: prev.environments.filter((item) => item !== env),
+                  }))
+                }
+              />
+            ))}
           </View>
-        </View>
+        ) : null}
       </View>
 
       {isLoading ? (
@@ -191,6 +342,7 @@ export default function ExplorePlantsScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           initialNumToRender={12}
           maxToRenderPerBatch={12}
           windowSize={9}
@@ -208,10 +360,10 @@ export default function ExplorePlantsScreen() {
             hasActiveFilters ? (
               <EmptyState
                 icon="search-outline"
-                title="No plants match your filters"
-                message="Try a different plant name or choose another sunlight category to see more native species."
-                actionLabel="Clear filters"
-                onAction={clearFilters}
+                title="No plants found"
+                message={emptyMessage}
+                actionLabel="Clear all filters"
+                onAction={clearAllFilters}
               />
             ) : (
               <EmptyState
@@ -248,7 +400,12 @@ export default function ExplorePlantsScreen() {
       )}
 
       {!isLoading && !error && plants.length > 0 ? (
-        <View style={[styles.footerBar, { borderTopColor: colors.border, backgroundColor: colors.surface }]}>
+        <View
+          style={[
+            styles.footerBar,
+            { borderTopColor: colors.border, backgroundColor: colors.surface },
+          ]}
+        >
           <Text style={[styles.footerText, { color: colors.textMuted }]}>
             {hasActiveFilters
               ? `Filtered to ${plants.length} species`
@@ -257,14 +414,25 @@ export default function ExplorePlantsScreen() {
           {hasActiveFilters ? (
             <Text
               style={[styles.footerLink, { color: colors.primaryDark }]}
-              onPress={clearFilters}
+              onPress={clearAllFilters}
               accessibilityRole="button"
               accessibilityLabel="Reset explore filters"
             >
-              Show all
+              Clear all
             </Text>
           ) : null}
         </View>
+      ) : null}
+
+      {filterModalOpen ? (
+        <PlantFilterModal
+          visible
+          initialSelection={applied}
+          basePlants={basePlants}
+          searchQuery={search}
+          onClose={() => setFilterModalOpen(false)}
+          onApply={applyModalFilters}
+        />
       ) : null}
     </View>
   );
@@ -277,8 +445,56 @@ const styles = StyleSheet.create({
   filters: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
-    gap: spacing.sm + 2,
+    gap: spacing.sm,
     paddingBottom: spacing.xs,
+  },
+  toolbarRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  filtersButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+  },
+  filtersButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  countBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 5,
+  },
+  countBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  clearAllButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs + 2,
+  },
+  clearAllText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   chipScroll: {
     flexGrow: 0,
@@ -287,15 +503,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingVertical: 2,
   },
-  secondaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  secondaryLeft: {
+  activeChipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
   listContent: {
     paddingHorizontal: spacing.lg,

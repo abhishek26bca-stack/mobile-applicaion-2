@@ -290,7 +290,7 @@ export default function HomeScreen() {
                     style={[styles.sunlightLabel, { color: colors.text }]}
                     numberOfLines={2}
                   >
-                    {category}
+                    {category === 'Partial sun' ? 'Partial shade' : category}
                   </Text>
                   <Text style={[styles.sunlightCount, { color: colors.textMuted }]}>
                     {counts[category]} species

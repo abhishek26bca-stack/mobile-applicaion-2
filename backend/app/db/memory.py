@@ -67,6 +67,10 @@ class InMemoryRepository(Repository):
         self,
         q: str | None = None,
         region: str | None = None,
+        sunlight: list[str] | None = None,
+        soil: list[str] | None = None,
+        water: list[str] | None = None,
+        environment: list[str] | None = None,
         updated_since: datetime | None = None,
         include_deleted: bool = False,
         published_only: bool = True,
@@ -81,6 +85,50 @@ class InMemoryRepository(Repository):
         if region:
             needle = region.lower()
             rows = [r for r in rows if r.get("native_region") and needle in r["native_region"].lower()]
+        if sunlight:
+            sunlight_values = {value.strip().lower() for value in sunlight if value.strip()}
+            rows = [
+                r
+                for r in rows
+                if (r.get("sunlight") or "").strip().lower() in {
+                    "partial shade" if value == "partial shade" else value
+                    for value in sunlight_values
+                }
+                or (
+                    "partial shade" in sunlight_values
+                    and (r.get("sunlight") or "").strip().lower() == "partial sun"
+                )
+            ]
+        if soil:
+            rows = [
+                r
+                for r in rows
+                if any(
+                    value.strip().lower() in (r.get("soil") or "").lower()
+                    for value in soil
+                    if value.strip()
+                )
+            ]
+        if water:
+            rows = [
+                r
+                for r in rows
+                if any(
+                    (r.get("water") or "").strip().lower().startswith(value.strip().lower())
+                    for value in water
+                    if value.strip()
+                )
+            ]
+        if environment:
+            rows = [
+                r
+                for r in rows
+                if any(
+                    value.strip().lower() in (r.get("habitat") or "").lower()
+                    for value in environment
+                    if value.strip()
+                )
+            ]
         if q:
             needle = q.lower()
             rows = [

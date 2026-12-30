@@ -12,7 +12,8 @@ import { subscribeToDataChanges } from '@/db/sqlite';
 export function useLiveQuery<T>(
   queryFn: () => Promise<T>,
   deps: readonly unknown[],
-  initialValue: T
+  initialValue: T,
+  options: { keepPreviousData?: boolean } = {}
 ): {
   data: T;
   isLoading: boolean;
@@ -20,6 +21,7 @@ export function useLiveQuery<T>(
   refresh: () => Promise<void>;
   reload: () => Promise<void>;
 } {
+  const keepPreviousData = options.keepPreviousData ?? false;
   const key = JSON.stringify(deps);
   const [state, setState] = useState<{
     key: string;
@@ -34,37 +36,40 @@ export function useLiveQuery<T>(
   });
 
   const queryRef = useRef(queryFn);
+  const seqRef = useRef(0);
   useEffect(() => {
     queryRef.current = queryFn;
   }, [queryFn]);
 
   const runQuery = useCallback(async () => {
+    const seq = ++seqRef.current;
     try {
       const value = await queryRef.current();
-      setState({ key, data: value, loaded: true, error: null });
+      if (seq === seqRef.current) {
+        setState({ key, data: value, loaded: true, error: null });
+      }
     } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      setState((prev) => ({ key, data: prev.data, loaded: true, error }));
+      if (seq === seqRef.current) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        setState((prev) => ({ key, data: prev.data, loaded: true, error }));
+      }
     }
   }, [key]);
 
   useEffect(() => {
-    let cancelled = false;
+    const seq = ++seqRef.current;
     queryRef.current()
       .then((value) => {
-        if (!cancelled) {
+        if (seq === seqRef.current) {
           setState({ key, data: value, loaded: true, error: null });
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
+        if (seq === seqRef.current) {
           const error = err instanceof Error ? err : new Error(String(err));
           setState((prev) => ({ key, data: prev.data, loaded: true, error }));
         }
       });
-    return () => {
-      cancelled = true;
-    };
   }, [key]);
 
   useEffect(() => {
@@ -80,10 +85,11 @@ export function useLiveQuery<T>(
   );
 
   const isCurrent = state.key === key;
+  const showStaleData = keepPreviousData && state.loaded;
   return {
-    data: isCurrent ? state.data : initialValue,
-    isLoading: !(isCurrent && state.loaded),
-    error: isCurrent ? state.error : null,
+    data: isCurrent || showStaleData ? state.data : initialValue,
+    isLoading: !(state.loaded && (isCurrent || keepPreviousData)),
+    error: isCurrent || showStaleData ? state.error : null,
     refresh: runQuery,
     reload: runQuery,
   };

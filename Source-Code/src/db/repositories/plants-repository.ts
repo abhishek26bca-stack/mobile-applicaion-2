@@ -2,6 +2,22 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { Plant, PlantListItem, SunlightCategory } from '@/types';
 import { CURATED_PLANTS, CURATED_CATALOG_TIMESTAMP } from '@/data/curated-plants';
+import {
+  ENVIRONMENT_FILTER_PATTERNS,
+  SOIL_FILTER_PATTERNS,
+  WATER_FILTER_PATTERNS,
+  escapeLikePattern,
+  getSearchTokens,
+  isEnvironmentFilter,
+  isSoilFilter,
+  isWaterFilter,
+  normalizeSunlightFilter,
+  patternGroupToSql,
+  type EnvironmentFilter,
+  type SoilFilter,
+  type SunlightFilter,
+  type WaterFilter,
+} from '@/data/plant-filters';
 import { nowIso } from '@/lib/date';
 import { runDbTransaction, notifyDataChanged } from '../sqlite';
 import { mapPlantRow, type PlantRow } from './mappers';
@@ -9,10 +25,23 @@ import { mapPlantRow, type PlantRow } from './mappers';
 export interface PlantFilter {
   query?: string;
   region?: string;
+  /** Legacy single-select sunlight value ('Full sun', 'Partial sun'/'Partial shade', 'Full shade', 'All'). */
   sunlight?: string | null;
+  /** Multi-select sunlight categories ('Partial shade' also matches stored 'Partial sun'). */
+  sunlights?: readonly (SunlightFilter | string)[];
+  soilTypes?: readonly (SoilFilter | string)[];
+  waterNeeds?: readonly (WaterFilter | string)[];
+  environments?: readonly (EnvironmentFilter | string)[];
   favoritesOnly?: boolean;
   includeUnpublished?: boolean;
   limit?: number;
+}
+
+function sunlightSqlClause(canonical: SunlightFilter): string {
+  const col = 'LOWER(TRIM(p.sunlight))';
+  if (canonical === 'Full sun') return `${col} = 'full sun'`;
+  if (canonical === 'Full shade') return `${col} = 'full shade'`;
+  return `${col} IN ('partial shade', 'partial sun')`;
 }
 
 export async function listPlantsLocal(
@@ -29,22 +58,80 @@ export async function listPlantsLocal(
   if (filter.favoritesOnly) {
     clauses.push('f.user_id IS NOT NULL');
   }
-  if (filter.sunlight && filter.sunlight !== 'All') {
-    clauses.push('p.sunlight = ?');
-    params.push(filter.sunlight);
+
+  // Sunlight: multi-select array takes precedence over legacy single `sunlight` string.
+  let selectedSunlights: SunlightFilter[] = [];
+  if (filter.sunlights && filter.sunlights.length > 0) {
+    const normalized = filter.sunlights
+      .map((value) => normalizeSunlightFilter(value))
+      .filter((value): value is SunlightFilter => value !== null);
+    selectedSunlights = Array.from(new Set(normalized));
+  } else if (filter.sunlight) {
+    const single = normalizeSunlightFilter(filter.sunlight);
+    if (single) selectedSunlights = [single];
   }
-  if (filter.query && filter.query.trim()) {
-    const like = `%${filter.query.trim()}%`;
+  if (selectedSunlights.length > 0) {
+    clauses.push(`(${selectedSunlights.map(sunlightSqlClause).join(' OR ')})`);
+  }
+
+  // Soil types: OR within category.
+  if (filter.soilTypes && filter.soilTypes.length > 0) {
+    const validSoils = Array.from(
+      new Set(filter.soilTypes.filter(isSoilFilter))
+    ) as SoilFilter[];
+    if (validSoils.length > 0) {
+      const parts = validSoils.map((soil) =>
+        patternGroupToSql('p.soil', SOIL_FILTER_PATTERNS[soil], params)
+      );
+      clauses.push(`(${parts.join(' OR ')})`);
+    }
+  }
+
+  // Water requirements: OR within category.
+  if (filter.waterNeeds && filter.waterNeeds.length > 0) {
+    const validWaters = Array.from(
+      new Set(filter.waterNeeds.filter(isWaterFilter))
+    ) as WaterFilter[];
+    if (validWaters.length > 0) {
+      const parts = validWaters.map((water) =>
+        patternGroupToSql('p.water', WATER_FILTER_PATTERNS[water], params)
+      );
+      clauses.push(`(${parts.join(' OR ')})`);
+    }
+  }
+
+  // Growing environment (habitat): OR within category.
+  if (filter.environments && filter.environments.length > 0) {
+    const validEnvs = Array.from(
+      new Set(filter.environments.filter(isEnvironmentFilter))
+    ) as EnvironmentFilter[];
+    if (validEnvs.length > 0) {
+      const parts = validEnvs.map((env) =>
+        patternGroupToSql('p.habitat', ENVIRONMENT_FILTER_PATTERNS[env], params)
+      );
+      clauses.push(`(${parts.join(' OR ')})`);
+    }
+  }
+
+  // Search: case-insensitive token match on common name OR scientific name.
+  // Explicit LOWER + ESCAPE makes matching deterministic regardless of LIKE pragmas
+  // and prevents user-typed % or _ from acting as wildcards.
+  const tokens = getSearchTokens(filter.query);
+  for (const token of tokens) {
+    const like = `%${escapeLikePattern(token)}%`;
     clauses.push(
-      '(p.common_name LIKE ? OR p.scientific_name LIKE ? OR COALESCE(p.family, \'\') LIKE ? OR COALESCE(p.native_region, \'\') LIKE ?)'
+      "(LOWER(p.common_name) LIKE ? ESCAPE '\\' OR LOWER(p.scientific_name) LIKE ? ESCAPE '\\')"
     );
-    params.push(like, like, like, like);
+    params.push(like, like);
   }
+
   if (filter.region && filter.region.trim()) {
-    clauses.push('COALESCE(p.native_region, \'\') LIKE ?');
-    params.push(`%${filter.region.trim()}%`);
+    clauses.push("LOWER(COALESCE(p.native_region, '')) LIKE ? ESCAPE '\\'");
+    params.push(`%${escapeLikePattern(filter.region.trim().toLowerCase())}%`);
   }
-  params.push(filter.limit ?? 500);
+  const rawLimit = filter.limit ?? 500;
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(Math.floor(rawLimit), 5000)) : 500;
+  params.push(limit);
 
   const rows = await db.getAllAsync<
     PlantRow & { is_favorite: number; note_count: number }

@@ -91,3 +91,42 @@ def test_curated_dataset_has_at_least_50_species_with_complete_care():
         for field in required:
             assert item.get(field), f"Missing {field} on {item.get('scientificName')}"
         assert item["sunlight"] in {"Full sun", "Partial sun", "Full shade"}
+
+
+def test_catalog_search_and_care_filters(client, admin_headers, user_headers):
+    created = client.post(
+        "/api/v1/admin/plants",
+        json={
+            "common_name": "Filter Test Prairie Clover",
+            "scientific_name": "Dalea filter-test",
+            "sunlight": "Partial sun",
+            "soil": "Well-drained loam",
+            "water": "Low to moderate",
+            "habitat": "Dry prairie and meadow",
+        },
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    plant_id = created.json()["id"]
+
+    response = client.get(
+        "/api/v1/plants",
+        params=[
+            ("q", "Dalea"),
+            ("sunlight", "Partial shade"),
+            ("soil", "Loam"),
+            ("water", "Low"),
+            ("environment", "Prairie"),
+        ],
+        headers=user_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert plant_id in [plant["id"] for plant in response.json()]
+
+    no_match = client.get(
+        "/api/v1/plants",
+        params=[("sunlight", "Full shade"), ("soil", "Loam")],
+        headers=user_headers,
+    )
+    assert no_match.status_code == 200
+    assert plant_id not in [plant["id"] for plant in no_match.json()]

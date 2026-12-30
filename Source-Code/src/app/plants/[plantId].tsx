@@ -15,6 +15,10 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { radius, spacing } from '@/constants/theme';
+import {
+  getMatchingEnvironments,
+  getSunlightFilterLabel,
+} from '@/data/plant-filters';
 import { getFavoriteLocal, setFavoriteLocal } from '@/db/repositories/favorites-repository';
 import { listNotesLocal } from '@/db/repositories/notes-repository';
 import { getPlantLocal, upsertPlantsFromServer } from '@/db/repositories/plants-repository';
@@ -57,6 +61,7 @@ export default function PlantDetailScreen() {
   );
 
   const isFavorite = favorite !== null && favorite.deletedAt === null;
+  const environmentTags = plant ? getMatchingEnvironments(plant.habitat) : [];
 
   useEffect(() => {
     if (plant?.id) {
@@ -134,6 +139,7 @@ export default function PlantDetailScreen() {
             style={styles.heroImage}
             borderRadius={0}
             iconSize={72}
+            accessibilityLabel={`Photograph of ${plant.commonName}`}
           />
           <Pressable
             onPress={goBack}
@@ -163,7 +169,7 @@ export default function PlantDetailScreen() {
             <View style={styles.badgeRow}>
               {plant.sunlight ? (
                 <Badge
-                  label={plant.sunlight}
+                  label={getSunlightFilterLabel(plant.sunlight) ?? plant.sunlight}
                   tone="success"
                   icon={sunlightIconName(plant.sunlight)}
                 />
@@ -203,8 +209,8 @@ export default function PlantDetailScreen() {
             </View>
             <View style={styles.actionButton}>
               <Button
-                label="Field note"
-                accessibilityLabel="Add field note"
+                label="Personal note"
+                accessibilityLabel="Add personal note"
                 icon="journal-outline"
                 variant="secondary"
                 onPress={openNewNote}
@@ -213,41 +219,43 @@ export default function PlantDetailScreen() {
           </View>
 
           <Card variant="outlined" contentStyle={styles.cardContent}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>About this plant</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Description</Text>
             <Text style={[styles.description, { color: colors.text }]}>
               {plant.description || 'No description available for this species yet.'}
             </Text>
-            <View style={[styles.factDivider, { borderTopColor: colors.border }]} />
-            <Fact label="Family" value={plant.family} />
-            <Fact label="Native region" value={plant.nativeRegion} />
-            <Fact label="Natural habitat" value={plant.habitat} />
           </Card>
 
-          <View style={styles.careSection}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Care at a glance</Text>
-            <View style={styles.careGrid}>
-              <CareCard
-                icon={sunlightIconName(plant.sunlight)}
-                label="Sunlight"
-                value={plant.sunlight || 'Not specified'}
-              />
-              <CareCard
-                icon="earth-outline"
-                label="Soil"
-                value={plant.soil || 'Not specified'}
-              />
-              <CareCard
-                icon="water-outline"
-                label="Water"
-                value={plant.water || 'Not specified'}
-              />
-              <CareCard
-                icon="flower-outline"
-                label="Bloom season"
-                value={plant.bloomSeason || 'Varies'}
-              />
+          <Card variant="outlined" contentStyle={styles.requirementsContent}>
+            <View style={styles.cardTitleRow}>
+              <Ionicons name="sparkles-outline" size={19} color={colors.primaryDark} />
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Growing requirements
+              </Text>
             </View>
-          </View>
+            <RequirementRow
+              icon={sunlightIconName(plant.sunlight)}
+              label="Sunlight requirements"
+              value={getSunlightFilterLabel(plant.sunlight) || plant.sunlight || 'Not specified'}
+            />
+            <RowDivider />
+            <RequirementRow
+              icon="earth-outline"
+              label="Soil conditions"
+              value={plant.soil || 'Not specified'}
+            />
+            <RowDivider />
+            <RequirementRow
+              icon="water-outline"
+              label="Water requirements"
+              value={plant.water || 'Not specified'}
+            />
+            <RowDivider />
+            <RequirementRow
+              icon="map-outline"
+              label="Growing environment"
+              value={plant.habitat || 'Not specified'}
+            />
+          </Card>
 
           <Card variant="soft" contentStyle={styles.cardContent}>
             <View style={styles.cardTitleRow}>
@@ -262,12 +270,36 @@ export default function PlantDetailScreen() {
             </Text>
           </Card>
 
+          <Card variant="outlined" contentStyle={styles.cardContent}>
+            <View style={styles.cardTitleRow}>
+              <Ionicons name="information-circle-outline" size={19} color={colors.primaryDark} />
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Additional information
+              </Text>
+            </View>
+            <Fact label="Family" value={plant.family || 'Not specified'} />
+            <Fact label="Native region" value={plant.nativeRegion || 'Not specified'} />
+            <Fact label="Bloom season" value={plant.bloomSeason || 'Not specified'} />
+            {environmentTags.length > 0 ? (
+              <View style={styles.tagSection}>
+                <Text style={[styles.factLabel, { color: colors.textMuted }]}>
+                  Habitat types
+                </Text>
+                <View style={styles.tagWrap}>
+                  {environmentTags.map((tag) => (
+                    <Badge key={tag} label={tag} tone="success" icon="leaf-outline" />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </Card>
+
           <View style={styles.notesSection}>
             <View style={styles.notesHeaderRow}>
               <View style={styles.cardTitleRow}>
                 <Ionicons name="journal-outline" size={20} color={colors.primaryDark} />
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                  Your notes ({notes.length})
+                  Personal notes ({notes.length})
                 </Text>
               </View>
               <Text
@@ -323,7 +355,7 @@ function Fact({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-function CareCard({
+function RequirementRow({
   icon,
   label,
   value,
@@ -332,25 +364,23 @@ function CareCard({
   label: string;
   value: string;
 }) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   return (
-    <View
-      style={[
-        styles.careCard,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          shadowColor: isDark ? 'transparent' : colors.shadow,
-        },
-      ]}
-    >
+    <View style={styles.requirementRow}>
       <View style={[styles.careIconCircle, { backgroundColor: colors.primarySoft }]}>
-        <Ionicons name={icon} size={19} color={colors.primary} />
+        <Ionicons name={icon} size={20} color={colors.primary} />
       </View>
-      <Text style={[styles.careLabel, { color: colors.textMuted }]}>{label}</Text>
-      <Text style={[styles.careValue, { color: colors.text }]}>{value}</Text>
+      <View style={styles.requirementTextWrap}>
+        <Text style={[styles.careLabel, { color: colors.textMuted }]}>{label}</Text>
+        <Text style={[styles.careValue, { color: colors.text }]}>{value}</Text>
+      </View>
     </View>
   );
+}
+
+function RowDivider() {
+  const { colors } = useTheme();
+  return <View style={[styles.factDivider, { borderTopColor: colors.border }]} />;
 }
 
 const styles = StyleSheet.create({
@@ -454,29 +484,34 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 20,
   },
-  careSection: {
-    gap: spacing.md,
+  requirementsContent: {
+    gap: spacing.sm + 2,
   },
-  careGrid: {
+  requirementRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  requirementTextWrap: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  tagSection: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  tagWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.md,
-  },
-  careCard: {
-    flexBasis: '46%',
-    flexGrow: 1,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    padding: spacing.lg,
-    gap: spacing.xs + 2,
+    gap: spacing.sm,
   },
   careIconCircle: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.xs,
   },
   careLabel: {
     fontSize: 12,
@@ -485,9 +520,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   careValue: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '600',
-    lineHeight: 20,
+    lineHeight: 21,
   },
   notesSection: {
     gap: spacing.sm,

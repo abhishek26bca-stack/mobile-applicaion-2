@@ -189,6 +189,10 @@ class PostgresRepository(Repository):
         self,
         q: str | None = None,
         region: str | None = None,
+        sunlight: list[str] | None = None,
+        soil: list[str] | None = None,
+        water: list[str] | None = None,
+        environment: list[str] | None = None,
         updated_since: datetime | None = None,
         include_deleted: bool = False,
         published_only: bool = True,
@@ -209,6 +213,44 @@ class PostgresRepository(Repository):
         if region:
             clauses.append("coalesce(native_region, '') ilike :region")
             params["region"] = f"%{region}%"
+        if sunlight:
+            sunlight_clauses = []
+            for index, value in enumerate(sunlight):
+                key = f"sunlight_{index}"
+                normalized = value.strip().lower()
+                if normalized == "partial shade":
+                    sunlight_clauses.append(
+                        "lower(trim(coalesce(sunlight, ''))) in ('partial shade', 'partial sun')"
+                    )
+                else:
+                    sunlight_clauses.append(f"lower(trim(coalesce(sunlight, ''))) = :{key}")
+                    params[key] = normalized
+            if sunlight_clauses:
+                clauses.append(f"({' or '.join(sunlight_clauses)})")
+        if soil:
+            soil_clauses = []
+            for index, value in enumerate(soil):
+                key = f"soil_{index}"
+                soil_clauses.append(f"lower(coalesce(soil, '')) ilike :{key}")
+                params[key] = f"%{value.strip().lower()}%"
+            if soil_clauses:
+                clauses.append(f"({' or '.join(soil_clauses)})")
+        if water:
+            water_clauses = []
+            for index, value in enumerate(water):
+                key = f"water_{index}"
+                water_clauses.append(f"lower(trim(coalesce(water, ''))) like :{key}")
+                params[key] = f"{value.strip().lower()}%"
+            if water_clauses:
+                clauses.append(f"({' or '.join(water_clauses)})")
+        if environment:
+            environment_clauses = []
+            for index, value in enumerate(environment):
+                key = f"environment_{index}"
+                environment_clauses.append(f"lower(coalesce(habitat, '')) ilike :{key}")
+                params[key] = f"%{value.strip().lower()}%"
+            if environment_clauses:
+                clauses.append(f"({' or '.join(environment_clauses)})")
         if updated_since:
             clauses.append("updated_at > :updated_since")
             params["updated_since"] = _dt_param(updated_since)

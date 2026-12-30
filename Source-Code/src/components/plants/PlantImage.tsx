@@ -42,12 +42,14 @@ export function PlantImage({
   style,
   borderRadius = radius.md,
   iconSize = 30,
+  accessibilityLabel,
 }: {
   plantId?: string;
   imageUrl?: string | null;
   style?: StyleProp<ImageStyle>;
   borderRadius?: number;
   iconSize?: number;
+  accessibilityLabel?: string;
 }) {
   const { colors } = useTheme();
   const source = resolvePlantImageSource(plantId, imageUrl);
@@ -62,6 +64,7 @@ export function PlantImage({
           { backgroundColor: colors.primarySoft, borderRadius },
           style,
         ]}
+        accessibilityLabel={accessibilityLabel}
       >
         <Ionicons name="leaf" size={iconSize} color={colors.primary} />
       </View>
@@ -74,6 +77,7 @@ export function PlantImage({
       style={[style, { borderRadius }]}
       resizeMode="cover"
       onError={() => setFailedKey(sourceKey)}
+      accessibilityLabel={accessibilityLabel}
       accessibilityIgnoresInvertColors
     />
   );

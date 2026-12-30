@@ -1,0 +1,19 @@
+  PASS  Search by common name (exact "Purple Coneflower" -> 1, partial "milkweed" -> 2)
+  PASS  Search by scientific name (binomial "Lobelia cardinalis", genus "Asclepias" -> 3, epithet "purpurea" -> 1)
+  PASS  Case-insensitive matching verified for upper/lower/mixed case (even with PRAGMA case_sensitive_like=ON)
+  PASS  Whitespace trimming, multi-space collapsing, and multi-word token search
+  PASS  Special characters (%, _, quotes, SQL injection payload) escaped safely with no wildcard leaks
+  PASS  Clear search restores full 56-species list; gibberish queries return 0 results
+  PASS  Offline local-cache search works for locally cached non-curated rows with 0 network calls
+  PASS  SQL search matches pure JS search predicate across 26 diverse query inputs
+  PASS  Sunlight categories Full Sun (24), Partial Shade (20), Full Shade (12) — both label casing & stored values supported
+  PASS  Growing condition facets match sample data — Soil (Loam 31, Clay 21, Sandy 22, Rocky 15, Humus 29), Water (10/16/19/11), Environment (29/39/22/24)
+  PASS  Verified filtering with specific named sample plants across all categories (prairie, wetland, woodland, cactus, fern species)
+  PASS  Multiple filters combine with OR within a category and AND across categories
+  PASS  Search combines with multiple filters (common + scientific queries; over-constrained combo returns 0)
+  PASS  Favourites-only filter combines with search/filters, stays user-private, and keeps guest outbox empty
+  PASS  Clear all filters resets search and every filter category back to all 56 species
+  PASS  200 randomized search + multi-filter combinations: SQL results 100% identical to modal live preview count & JS predicate
+  PASS  Efficient local performance: 1000 queries in 370ms (~0.37ms/query), all offline
+
+17 groups passed, 0 failed. Benchmark: 1000 queries in 370.2ms (avg 0.370ms). Network calls: 0.
