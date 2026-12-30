@@ -131,6 +131,14 @@ cd backend
 - Cross-layer E2E verification: mobile SQLite schema + repositories + sync engine + `api-client` exercised against a live JWT-mode FastAPI server — **26/26 scenarios passed** (offline compaction, edit/edit and delete/edit conflicts with `keep-mine`/`keep-server`/`keep-both`, in-flight create races, 401 backoff/re-auth, batch 400/422 fallback, non-retryable per-item errors, discard/retry semantics, crash-orphaned `in_flight` recovery, concurrent local writes, draft visibility, curated 56-species local seed, care CRUD/COALESCE sync, catalogue search/sunlight/favorites filters).
 - Mobile preview E2E: Playwright (`390x844`, `deviceScaleFactor: 2`, touch enabled) against the production web bundle — **15/15 checks passed**, zero page errors, bundled images loaded and painted, and all 14 PNGs verified with Pillow.
 
+For the current, environment-specific QA and production-build status, including
+what was not verified live, see [TESTING_REPORT.md](TESTING_REPORT.md).
+
+EAS Android build profiles are prepared in
+[`Source-Code/eas.json`](Source-Code/eas.json). APK/AAB files are not present
+because this environment lacks Java, the Android SDK, and authenticated EAS
+credentials. Do not treat the Expo export as an APK or AAB.
+
 ### Known limitations / not yet verified against live services
 
 - No Android emulator, iOS simulator, or `adb` device is available in this environment; mobile previews above were run on the Expo web target at a mobile viewport (`390x844`).
