@@ -14,8 +14,10 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { LoadingScreen } from '@/components/feedback/LoadingScreen';
 import { StatusCard } from '@/components/StatusCard';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { TextField } from '@/components/ui/TextField';
-import { colors, radius, spacing } from '@/constants/theme';
+import { radius, spacing } from '@/constants/theme';
 import { upsertPlantsFromServer } from '@/db/repositories/plants-repository';
 import {
   adminCreatePlant,
@@ -24,7 +26,9 @@ import {
   type PlantWritePayload,
 } from '@/services/api-client';
 import { useSync } from '@/sync/SyncContext';
+import { useTheme } from '@/theme/ThemeContext';
 import { mapPlantDto } from '@/types/api';
+import { SUNLIGHT_CATEGORIES } from '@/types';
 
 function cleanOptional(value: string): string | null {
   const trimmed = value.trim();
@@ -32,6 +36,7 @@ function cleanOptional(value: string): string | null {
 }
 
 export default function AdminPlantFormScreen() {
+  const { colors } = useTheme();
   const { plantId } = useLocalSearchParams<{ plantId?: string }>();
   const isEditing = Boolean(plantId);
   const router = useRouter();
@@ -44,6 +49,10 @@ export default function AdminPlantFormScreen() {
   const [nativeRegion, setNativeRegion] = useState('');
   const [habitat, setHabitat] = useState('');
   const [bloomSeason, setBloomSeason] = useState('');
+  const [sunlight, setSunlight] = useState('');
+  const [soil, setSoil] = useState('');
+  const [water, setWater] = useState('');
+  const [growingConditions, setGrowingConditions] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [description, setDescription] = useState('');
   const [isPublished, setIsPublished] = useState(true);
@@ -64,6 +73,10 @@ export default function AdminPlantFormScreen() {
         setNativeRegion(dto.native_region ?? '');
         setHabitat(dto.habitat ?? '');
         setBloomSeason(dto.bloom_season ?? '');
+        setSunlight(dto.sunlight ?? '');
+        setSoil(dto.soil ?? '');
+        setWater(dto.water ?? '');
+        setGrowingConditions(dto.growing_conditions ?? '');
         setImageUrl(dto.image_url ?? '');
         setDescription(dto.description ?? '');
         setIsPublished(Boolean(dto.is_published));
@@ -99,6 +112,10 @@ export default function AdminPlantFormScreen() {
       native_region: cleanOptional(nativeRegion),
       habitat: cleanOptional(habitat),
       bloom_season: cleanOptional(bloomSeason),
+      sunlight: cleanOptional(sunlight),
+      soil: cleanOptional(soil),
+      water: cleanOptional(water),
+      growing_conditions: cleanOptional(growingConditions),
       image_url: cleanOptional(imageUrl),
       description: cleanOptional(description),
       is_published: isPublished,
@@ -128,7 +145,7 @@ export default function AdminPlantFormScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.flex}
+      style={[styles.flex, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
@@ -144,7 +161,7 @@ export default function AdminPlantFormScreen() {
         ) : null}
         {error ? <StatusCard tone="error" title="Could not save" message={error} /> : null}
 
-        <View style={styles.card}>
+        <Card variant="outlined" contentStyle={styles.cardContent}>
           <TextField
             label="Common name *"
             placeholder="e.g. Purple Coneflower"
@@ -199,17 +216,57 @@ export default function AdminPlantFormScreen() {
           />
           <TextField
             label="Description"
-            placeholder="Key identifying features, ecological value, and growing notes…"
+            placeholder="Key identifying features and ecological value…"
             value={description}
             onChangeText={setDescription}
             multiline
             numberOfLines={5}
           />
 
-          <View style={styles.switchRow}>
+          <View style={styles.sunlightBlock}>
+            <Text style={[styles.switchLabel, { color: colors.text }]}>Sunlight category</Text>
+            <View style={styles.sunlightChips}>
+              {SUNLIGHT_CATEGORIES.map((cat) => (
+                <FilterChip
+                  key={cat}
+                  label={cat}
+                  selected={sunlight === cat}
+                  onPress={() => setSunlight(sunlight === cat ? '' : cat)}
+                />
+              ))}
+            </View>
+          </View>
+
+          <TextField
+            label="Soil"
+            placeholder="e.g. Well-drained loam or sandy soil"
+            value={soil}
+            onChangeText={setSoil}
+            maxLength={500}
+          />
+          <TextField
+            label="Water"
+            placeholder="e.g. Low to moderate once established"
+            value={water}
+            onChangeText={setWater}
+            maxLength={500}
+          />
+          <TextField
+            label="Growing conditions"
+            placeholder="Spacing, cold hardiness, companion planting, maintenance…"
+            value={growingConditions}
+            onChangeText={setGrowingConditions}
+            multiline
+            numberOfLines={4}
+            maxLength={5000}
+          />
+
+          <View style={[styles.switchRow, { backgroundColor: colors.surfaceAlt }]}>
             <View style={styles.switchTextBlock}>
-              <Text style={styles.switchLabel}>Published to catalog</Text>
-              <Text style={styles.switchHint}>
+              <Text style={[styles.switchLabel, { color: colors.text }]}>
+                Published to catalog
+              </Text>
+              <Text style={[styles.switchHint, { color: colors.textMuted }]}>
                 Unpublished plants are visible to admins only and hidden from public browsing.
               </Text>
             </View>
@@ -229,7 +286,7 @@ export default function AdminPlantFormScreen() {
             loading={saving}
             disabled={!isOnline}
           />
-        </View>
+        </Card>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -238,26 +295,27 @@ export default function AdminPlantFormScreen() {
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   content: {
     padding: spacing.lg,
     gap: spacing.lg,
   },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
+  cardContent: {
     gap: spacing.md,
+  },
+  sunlightBlock: {
+    gap: spacing.sm,
+  },
+  sunlightChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
   },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
-    backgroundColor: colors.surfaceAlt,
     borderRadius: radius.sm,
     padding: spacing.md,
   },
@@ -267,12 +325,10 @@ const styles = StyleSheet.create({
   },
   switchLabel: {
     fontSize: 15,
-    fontWeight: '700',
-    color: colors.text,
+    fontWeight: '600',
   },
   switchHint: {
     fontSize: 12,
-    color: colors.textMuted,
     lineHeight: 17,
   },
 });

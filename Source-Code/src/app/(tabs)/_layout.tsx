@@ -2,61 +2,86 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router/js-tabs';
 import type { ColorValue } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { useTheme } from '@/theme/ThemeContext';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 function toIconColor(color: ColorValue): string | undefined {
   return typeof color === 'string' ? color : undefined;
 }
 
+function tabIcon(activeName: IoniconName, inactiveName: IoniconName) {
+  return function TabBarIcon({
+    color,
+    size,
+    focused,
+  }: {
+    color: ColorValue;
+    size: number;
+    focused: boolean;
+  }) {
+    return (
+      <Ionicons
+        name={focused ? activeName : inactiveName}
+        size={size}
+        color={toIconColor(color)}
+      />
+    );
+  };
+}
+
 export default function TabsLayout() {
+  const { colors, isDark } = useTheme();
+
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.primary,
+        headerShown: false,
+        tabBarActiveTintColor: isDark ? colors.primaryDark : colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
+          paddingTop: 4,
         },
-        headerStyle: { backgroundColor: colors.surface },
-        headerTitleStyle: { color: colors.text, fontWeight: '700' },
         sceneStyle: { backgroundColor: colors.background },
       }}
     >
       <Tabs.Screen
-        name="plants"
+        name="index"
         options={{
-          title: 'Plants',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="leaf-outline" size={size} color={toIconColor(color)} />
-          ),
+          title: 'Home',
+          tabBarIcon: tabIcon('home', 'home-outline'),
+        }}
+      />
+      <Tabs.Screen
+        name="explore"
+        options={{
+          title: 'Explore',
+          tabBarLabel: 'Explore',
+          tabBarIcon: tabIcon('leaf', 'leaf-outline'),
+        }}
+      />
+      <Tabs.Screen
+        name="favorites"
+        options={{
+          title: 'Favourites',
+          tabBarIcon: tabIcon('heart', 'heart-outline'),
         }}
       />
       <Tabs.Screen
         name="notes"
         options={{
           title: 'My Notes',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="journal-outline" size={size} color={toIconColor(color)} />
-          ),
+          tabBarIcon: tabIcon('journal', 'journal-outline'),
         }}
       />
       <Tabs.Screen
-        name="favorites"
+        name="profile"
         options={{
-          title: 'Favorites',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="heart-outline" size={size} color={toIconColor(color)} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: 'Settings',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="settings-outline" size={size} color={toIconColor(color)} />
-          ),
+          title: 'Profile',
+          tabBarIcon: tabIcon('person', 'person-outline'),
         }}
       />
     </Tabs>

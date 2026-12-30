@@ -9,6 +9,14 @@ export interface Profile {
   updatedAt: string;
 }
 
+export type SunlightCategory = 'Full sun' | 'Partial sun' | 'Full shade';
+
+export const SUNLIGHT_CATEGORIES: readonly SunlightCategory[] = [
+  'Full sun',
+  'Partial sun',
+  'Full shade',
+];
+
 export interface Plant {
   id: string;
   commonName: string;
@@ -19,6 +27,10 @@ export interface Plant {
   habitat: string | null;
   bloomSeason: string | null;
   imageUrl: string | null;
+  sunlight: string | null;
+  soil: string | null;
+  water: string | null;
+  growingConditions: string | null;
   isPublished: boolean;
   createdAt: string;
   updatedAt: string;

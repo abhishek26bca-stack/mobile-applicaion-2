@@ -1,19 +1,35 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
-import { colors, radius, spacing } from '@/constants/theme';
+import { radius, spacing } from '@/constants/theme';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useTheme } from '@/theme/ThemeContext';
 import { useSync } from '@/sync/SyncContext';
 
 export function OfflineBanner() {
+  const { colors } = useTheme();
+  const { user } = useAuth();
   const { isOnline, isSyncing, pendingCount, conflictCount, failedCount, syncNow } = useSync();
 
   let message: string | null = null;
   let tone: 'offline' | 'info' | 'warn' = 'info';
+  let tappable = true;
 
   if (!isOnline) {
-    message = `Offline mode — using saved data${
-      pendingCount > 0 ? ` (${pendingCount} change${pendingCount === 1 ? '' : 's'} queued)` : ''
-    }.`;
+    if (user) {
+      message = `Offline mode — using saved data${
+        pendingCount > 0
+          ? ` (${pendingCount} change${pendingCount === 1 ? '' : 's'} queued)`
+          : ''
+      }.`;
+    } else {
+      message = 'Offline mode — browsing plants saved on this device.';
+      tappable = false;
+    }
     tone = 'offline';
+  } else if (!user) {
+    // Guests never enqueue sync mutations, so no sync banners while online.
+    return null;
   } else if (conflictCount > 0) {
     message = `${conflictCount} note${conflictCount === 1 ? '' : 's'} need conflict review. Tap to sync and review.`;
     tone = 'warn';
@@ -28,42 +44,47 @@ export function OfflineBanner() {
 
   if (!message) return null;
 
+  const bgColor =
+    tone === 'offline'
+      ? colors.warningSoft
+      : tone === 'warn'
+        ? colors.dangerSoft
+        : colors.infoSoft;
+  const textColor =
+    tone === 'offline' ? colors.warning : tone === 'warn' ? colors.danger : colors.info;
+
   return (
     <Pressable
+      disabled={!tappable}
       onPress={() => {
         void syncNow();
       }}
-      style={[
-        styles.banner,
-        tone === 'offline' && styles.offline,
-        tone === 'warn' && styles.warn,
-      ]}
+      style={[styles.banner, { backgroundColor: bgColor }]}
     >
-      <Text style={[styles.text, tone !== 'info' && styles.darkText]}>{message}</Text>
+      <Ionicons
+        name={tone === 'offline' ? 'cloud-offline-outline' : 'sync-outline'}
+        size={16}
+        color={textColor}
+      />
+      <Text style={[styles.text, { color: textColor }]}>{message}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   banner: {
-    backgroundColor: colors.infoSoft,
     borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
-  },
-  offline: {
-    backgroundColor: colors.warningSoft,
-  },
-  warn: {
-    backgroundColor: colors.dangerSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   text: {
+    flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: colors.info,
-  },
-  darkText: {
-    color: colors.text,
+    lineHeight: 17,
   },
 });

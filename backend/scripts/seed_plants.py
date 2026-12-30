@@ -1,73 +1,50 @@
-"""Seed sample native plant records (idempotent by scientific_name).
+"""Seed the curated 56-species native plant catalog (idempotent by id / scientific_name).
+
+Reads the exact same curated dataset bundled with the mobile app so local guest browsing
+and server-synced catalogs share identical UUIDs and care fields.
 
 Usage (from backend/, with DATABASE_URL set):
     py scripts/seed_plants.py
 """
 
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.config import get_settings  # noqa: E402
-from app.db.postgres import PgPool, PostgresRepository  # noqa: E402
+from app.db.postgres import PgPool  # noqa: E402
 
-SAMPLE_PLANTS = [
-    {
-        "common_name": "Purple Coneflower",
-        "scientific_name": "Echinacea purpurea",
-        "family": "Asteraceae",
-        "description": "Upright perennial with purple-pink ray flowers and a spiky central cone.",
-        "native_region": "Eastern and central North America",
-        "habitat": "Prairies, meadows, and open woods",
-        "bloom_season": "Summer to early fall",
-    },
-    {
-        "common_name": "Wild Bergamot",
-        "scientific_name": "Monarda fistulosa",
-        "family": "Lamiaceae",
-        "description": "Aromatic mint-family perennial with lavender flower clusters.",
-        "native_region": "North America",
-        "habitat": "Dry fields, roadsides, and woodland edges",
-        "bloom_season": "Summer",
-    },
-    {
-        "common_name": "Milkweed (Common)",
-        "scientific_name": "Asclepias syriaca",
-        "family": "Apocynaceae",
-        "description": "Host plant for monarch butterflies with fragrant pink flower clusters.",
-        "native_region": "Eastern North America",
-        "habitat": "Fields, meadows, and sunny roadsides",
-        "bloom_season": "June to August",
-    },
-    {
-        "common_name": "Black-eyed Susan",
-        "scientific_name": "Rudbeckia hirta",
-        "family": "Asteraceae",
-        "description": "Golden-yellow petals surrounding a dark brown dome center.",
-        "native_region": "North America",
-        "habitat": "Open fields and sunny slopes",
-        "bloom_season": "Summer to early fall",
-    },
-    {
-        "common_name": "Cardinal Flower",
-        "scientific_name": "Lobelia cardinalis",
-        "family": "Campanulaceae",
-        "description": "Brilliant red tubular flowers highly attractive to hummingbirds.",
-        "native_region": "North America",
-        "habitat": "Moist stream banks and wetland edges",
-        "bloom_season": "Late summer",
-    },
-    {
-        "common_name": "Eastern Redbud",
-        "scientific_name": "Cercis canadensis",
-        "family": "Fabaceae",
-        "description": "Small deciduous tree with magenta-pink spring blossoms on bare branches.",
-        "native_region": "Eastern and central North America",
-        "habitat": "Woodland understory and forest edges",
-        "bloom_season": "Early spring",
-    },
-]
+CURATED_JSON_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "Source-Code"
+    / "src"
+    / "data"
+    / "curated-plants.json"
+)
+
+
+def load_curated_plants() -> list[dict]:
+    raw = json.loads(CURATED_JSON_PATH.read_text(encoding="utf-8"))
+    return [
+        {
+            "id": item["id"],
+            "common_name": item["commonName"],
+            "scientific_name": item["scientificName"],
+            "family": item.get("family"),
+            "description": item.get("description"),
+            "native_region": item.get("nativeRegion"),
+            "habitat": item.get("habitat"),
+            "bloom_season": item.get("bloomSeason"),
+            "image_url": item.get("imageUrl"),
+            "sunlight": item.get("sunlight"),
+            "soil": item.get("soil"),
+            "water": item.get("water"),
+            "growing_conditions": item.get("growingConditions"),
+        }
+        for item in raw
+    ]
 
 
 def main() -> int:
@@ -76,28 +53,60 @@ def main() -> int:
         print("Error: DATABASE_URL is required to seed plants.")
         return 1
     pool = PgPool(settings.database_url)
-    repo = PostgresRepository(pool)
+    curated = load_curated_plants()
     inserted = 0
-    for item in SAMPLE_PLANTS:
-        existing = repo.list_plants(q=item["scientific_name"], include_deleted=True, published_only=False)
-        if any(p["scientific_name"] == item["scientific_name"] for p in existing):
-            continue
-        # created_by is nullable in Postgres; use None for system seed.
-        with pool.connection() as conn:
-            conn.run(
-                """
-                insert into public.plants (
-                    common_name, scientific_name, family, description,
-                    native_region, habitat, bloom_season, is_published
-                ) values (
-                    :common_name, :scientific_name, :family, :description,
-                    :native_region, :habitat, :bloom_season, true
-                )
-                """,
-                **item,
+    updated = 0
+    with pool.connection() as conn:
+        for item in curated:
+            existing = conn.run(
+                "select id from public.plants where id = :id or scientific_name = :scientific_name "
+                "order by case when id = :id then 0 else 1 end limit 1",
+                id=item["id"],
+                scientific_name=item["scientific_name"],
             )
-        inserted += 1
-    print(f"Seed complete: inserted {inserted} new plant(s).")
+            if existing:
+                existing_id = str(existing[0][0])
+                conn.run(
+                    """
+                    update public.plants set
+                        common_name = :common_name,
+                        scientific_name = :scientific_name,
+                        family = :family,
+                        description = :description,
+                        native_region = :native_region,
+                        habitat = :habitat,
+                        bloom_season = :bloom_season,
+                        image_url = coalesce(:image_url, image_url),
+                        sunlight = :sunlight,
+                        soil = :soil,
+                        water = :water,
+                        growing_conditions = :growing_conditions,
+                        is_published = true,
+                        deleted_at = null,
+                        updated_at = now()
+                    where id = :existing_id
+                    """,
+                    **item,
+                    existing_id=existing_id,
+                )
+                updated += 1
+            else:
+                conn.run(
+                    """
+                    insert into public.plants (
+                        id, common_name, scientific_name, family, description,
+                        native_region, habitat, bloom_season, image_url,
+                        sunlight, soil, water, growing_conditions, is_published
+                    ) values (
+                        :id, :common_name, :scientific_name, :family, :description,
+                        :native_region, :habitat, :bloom_season, :image_url,
+                        :sunlight, :soil, :water, :growing_conditions, true
+                    )
+                    """,
+                    **item,
+                )
+                inserted += 1
+    print(f"Seed complete: inserted {inserted} and updated {updated} plant(s) from curated catalog.")
     return 0
 
 

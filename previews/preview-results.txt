@@ -1,0 +1,15 @@
+  PASS  Home dashboard renders with title, welcome card, sunlight counts (24/20/12), featured, recent, shortcuts
+  PASS  Featured plant local images render in browser (8/8 carousel images loaded & painted)
+  PASS  Light/dark theme switching works and Explore renders 56 of 56 native species in dark mode
+  PASS  Sunlight chip filter: Full shade (12) narrows Explore to 12 species
+  PASS  Explore no-match empty state appears and Clear filters restores all 56 species
+  PASS  Plant Details shows common/scientific names, hero photo (loaded), soil, water, sunlight, bloom, growing conditions
+  PASS  Guest creates a field note from Plant Details (saved on device, appears on plant notes list)
+  PASS  Favourite heart toggle updates locally without navigating away from Explore
+  PASS  Favourites tab lists newly added favourite alongside guest starter favourites
+  PASS  My Notes tab shows created and starter notes with guest "On this device" badge
+  PASS  Profile tab shows Appearance selector and guest Account & Cloud Sync card
+  PASS  Home quick search submits to Explore and filters to matching species
+  PASS  Home sunlight shortcut opens Explore filtered to Full sun (24 species)
+  PASS  Dark theme preference persists across full page reload (AsyncStorage/localStorage)
+  PASS  Optional sign-in screen reachable from Profile and returns to browsing without an account

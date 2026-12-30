@@ -44,10 +44,10 @@ When `DATABASE_URL` is configured (Supabase Postgres connection string, include 
 ```powershell
 $env:DATABASE_URL = "postgresql://postgres:PASSWORD@db.xxxx.supabase.co:5432/postgres?sslmode=require"
 
-# Apply SQL migrations
+# Apply SQL migrations (app/db/migrations/0001_init.sql, 0002_plant_care_fields.sql)
 .\.venv\Scripts\python.exe scripts\migrate.py
 
-# Optional: seed example native plants
+# Seed the curated 56-species native catalog (idempotent upsert by id / scientific_name)
 .\.venv\Scripts\python.exe scripts\seed_plants.py
 
 # Promote an existing Supabase Auth user to admin
@@ -64,8 +64,10 @@ Row Level Security policies are enabled for direct PostgREST/anon-key access. Th
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m pytest -q
 ```
+
+15 tests pass, including `app/tests/test_plant_care.py` (plant care field create/update/pull sync and non-admin visibility).
 
 ## API overview (`/api/v1`)
 
@@ -83,4 +85,5 @@ cd backend
 - All non-2xx errors (except unhandled `500`s) use the JSON envelope `{"error": {"code", "message", "details"}}`.
 - Cross-user access to an existing note returns `403`; nonexistent or soft-deleted notes return `404`. `GET /notes` only returns the caller's own notes.
 - `POST /sync/pull` returns unpublished (draft) plants only to admin callers; non-admins receive published plants and soft-delete tombstones for plants that were published.
+- `plants` carries four care columns (`sunlight`, `soil`, `water`, `growing_conditions` from `0002_plant_care_fields.sql`) accepted by admin create/update and returned by plant and sync-pull endpoints. `scripts/seed_plants.py` reads `Source-Code/src/data/curated-plants.json` so the server catalog shares the exact 56 UUIDs and care fields bundled in the mobile app.
 - `POST /sync/push` returns HTTP `200` with per-item results (`acked`, `conflict`, or `error`). Idempotency keys (`client_mutation_id`) are cached only for `acked` and `conflict`, never for `error`. Malformed batch payloads (for example an invalid `base_updated_at` timestamp) return HTTP `422` for the batch so clients can fall back to per-item pushes.

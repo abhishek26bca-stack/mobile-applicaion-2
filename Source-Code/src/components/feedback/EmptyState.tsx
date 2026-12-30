@@ -1,20 +1,42 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
-import { colors, spacing } from '@/constants/theme';
+import { Button } from '@/components/ui/Button';
+import { radius, spacing } from '@/constants/theme';
+import { useTheme } from '@/theme/ThemeContext';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export function EmptyState({
   title,
   message,
+  icon = 'leaf-outline',
+  actionLabel,
+  onAction,
   children,
 }: {
   title: string;
   message: string;
-  children?: React.ReactNode;
+  icon?: IoniconName;
+  actionLabel?: string;
+  onAction?: () => void;
+  children?: ReactNode;
 }) {
+  const { colors } = useTheme();
+
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.message}>{message}</Text>
+      <View style={[styles.iconCircle, { backgroundColor: colors.primarySoft }]}>
+        <Ionicons name={icon} size={30} color={colors.primary} />
+      </View>
+      <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+      <Text style={[styles.message, { color: colors.textMuted }]}>{message}</Text>
+      {actionLabel && onAction ? (
+        <View style={styles.primaryAction}>
+          <Button label={actionLabel} onPress={onAction} variant="secondary" />
+        </View>
+      ) : null}
       {children ? <View style={styles.action}>{children}</View> : null}
     </View>
   );
@@ -27,20 +49,31 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.sm,
   },
+  iconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.xs,
+  },
   title: {
     fontSize: 18,
     fontWeight: '700',
-    color: colors.text,
     textAlign: 'center',
   },
   message: {
     fontSize: 14,
-    color: colors.textMuted,
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 21,
+  },
+  primaryAction: {
+    marginTop: spacing.md,
+    alignSelf: 'stretch',
   },
   action: {
     marginTop: spacing.md,
     alignSelf: 'stretch',
+    gap: spacing.sm,
   },
 });

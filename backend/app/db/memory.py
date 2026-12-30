@@ -113,6 +113,10 @@ class InMemoryRepository(Repository):
             "habitat": data.get("habitat"),
             "bloom_season": data.get("bloom_season"),
             "image_url": data.get("image_url"),
+            "sunlight": data.get("sunlight"),
+            "soil": data.get("soil"),
+            "water": data.get("water"),
+            "growing_conditions": data.get("growing_conditions"),
             "is_published": data.get("is_published", True),
             "created_by": actor_id,
             "updated_by": actor_id,
@@ -136,6 +140,10 @@ class InMemoryRepository(Repository):
             "habitat",
             "bloom_season",
             "image_url",
+            "sunlight",
+            "soil",
+            "water",
+            "growing_conditions",
             "is_published",
         }
         for key in allowed:

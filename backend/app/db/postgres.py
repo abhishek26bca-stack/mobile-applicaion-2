@@ -226,10 +226,12 @@ class PostgresRepository(Repository):
             """
             insert into public.plants (
                 id, common_name, scientific_name, family, description, native_region,
-                habitat, bloom_season, image_url, is_published, created_by, updated_by
+                habitat, bloom_season, image_url, sunlight, soil, water, growing_conditions,
+                is_published, created_by, updated_by
             ) values (
                 :pid, :common_name, :scientific_name, :family, :description, :native_region,
-                :habitat, :bloom_season, :image_url, :is_published, :actor, :actor
+                :habitat, :bloom_season, :image_url, :sunlight, :soil, :water, :growing_conditions,
+                :is_published, :actor, :actor
             )
             returning *
             """,
@@ -242,6 +244,10 @@ class PostgresRepository(Repository):
             habitat=data.get("habitat"),
             bloom_season=data.get("bloom_season"),
             image_url=data.get("image_url"),
+            sunlight=data.get("sunlight"),
+            soil=data.get("soil"),
+            water=data.get("water"),
+            growing_conditions=data.get("growing_conditions"),
             is_published=data.get("is_published", True),
             actor=actor_id,
         )
@@ -256,6 +262,10 @@ class PostgresRepository(Repository):
             "habitat",
             "bloom_season",
             "image_url",
+            "sunlight",
+            "soil",
+            "water",
+            "growing_conditions",
             "is_published",
         }
         sets = ["updated_at = now()", "updated_by = :actor"]

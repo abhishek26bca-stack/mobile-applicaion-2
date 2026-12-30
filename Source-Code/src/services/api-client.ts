@@ -159,6 +159,10 @@ export interface PlantWritePayload {
   habitat?: string | null;
   bloom_season?: string | null;
   image_url?: string | null;
+  sunlight?: string | null;
+  soil?: string | null;
+  water?: string | null;
+  growing_conditions?: string | null;
   is_published?: boolean;
 }
 

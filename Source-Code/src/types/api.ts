@@ -19,6 +19,10 @@ export interface PlantDto {
   habitat: string | null;
   bloom_season: string | null;
   image_url: string | null;
+  sunlight?: string | null;
+  soil?: string | null;
+  water?: string | null;
+  growing_conditions?: string | null;
   is_published: boolean;
   created_at: string;
   updated_at: string;
@@ -112,6 +116,10 @@ export function mapPlantDto(dto: PlantDto): Plant {
     habitat: dto.habitat,
     bloomSeason: dto.bloom_season,
     imageUrl: dto.image_url,
+    sunlight: dto.sunlight ?? null,
+    soil: dto.soil ?? null,
+    water: dto.water ?? null,
+    growingConditions: dto.growing_conditions ?? null,
     isPublished: Boolean(dto.is_published),
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,

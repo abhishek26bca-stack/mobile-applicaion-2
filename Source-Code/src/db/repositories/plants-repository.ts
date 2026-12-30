@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import type { Plant, PlantListItem } from '@/types';
+import type { Plant, PlantListItem, SunlightCategory } from '@/types';
+import { CURATED_PLANTS, CURATED_CATALOG_TIMESTAMP } from '@/data/curated-plants';
 import { nowIso } from '@/lib/date';
 import { runDbTransaction, notifyDataChanged } from '../sqlite';
 import { mapPlantRow, type PlantRow } from './mappers';
@@ -8,6 +9,7 @@ import { mapPlantRow, type PlantRow } from './mappers';
 export interface PlantFilter {
   query?: string;
   region?: string;
+  sunlight?: string | null;
   favoritesOnly?: boolean;
   includeUnpublished?: boolean;
   limit?: number;
@@ -26,6 +28,10 @@ export async function listPlantsLocal(
   }
   if (filter.favoritesOnly) {
     clauses.push('f.user_id IS NOT NULL');
+  }
+  if (filter.sunlight && filter.sunlight !== 'All') {
+    clauses.push('p.sunlight = ?');
+    params.push(filter.sunlight);
   }
   if (filter.query && filter.query.trim()) {
     const like = `%${filter.query.trim()}%`;
@@ -76,6 +82,70 @@ export async function getPlantLocal(
   return row ? mapPlantRow(row) : null;
 }
 
+/**
+ * Returns PlantListItems for the given IDs in the exact input order (e.g. recently viewed).
+ */
+export async function getPlantsByIdsLocal(
+  db: SQLiteDatabase,
+  userId: string,
+  plantIds: string[],
+  options: { publishedOnly?: boolean } = {}
+): Promise<PlantListItem[]> {
+  if (plantIds.length === 0) return [];
+  const uniqueIds = Array.from(new Set(plantIds));
+  const placeholders = uniqueIds.map(() => '?').join(', ');
+  const pubClause = options.publishedOnly ? 'AND p.is_published = 1' : '';
+  const rows = await db.getAllAsync<PlantRow & { is_favorite: number; note_count: number }>(
+    `SELECT p.*,
+            CASE WHEN f.plant_id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite,
+            (
+              SELECT COUNT(*) FROM plant_notes_local n
+              WHERE n.plant_id = p.id AND n.user_id = ? AND n.deleted_at IS NULL
+            ) AS note_count
+     FROM plants_local p
+     LEFT JOIN favorites_local f
+       ON f.plant_id = p.id AND f.user_id = ? AND f.deleted_at IS NULL
+     WHERE p.deleted_at IS NULL ${pubClause} AND p.id IN (${placeholders})`,
+    userId,
+    userId,
+    ...uniqueIds
+  );
+
+  const byId = new Map<string, PlantListItem>();
+  for (const row of rows) {
+    byId.set(row.id, {
+      ...mapPlantRow(row),
+      isFavorite: Boolean(row.is_favorite),
+      noteCount: Number(row.note_count ?? 0),
+    });
+  }
+  return plantIds
+    .map((id) => byId.get(id))
+    .filter((item): item is PlantListItem => Boolean(item));
+}
+
+export async function getSunlightCountsLocal(
+  db: SQLiteDatabase
+): Promise<Record<SunlightCategory, number>> {
+  const rows = await db.getAllAsync<{ sunlight: string | null; count: number }>(
+    `SELECT sunlight, COUNT(*) AS count
+     FROM plants_local
+     WHERE deleted_at IS NULL AND is_published = 1 AND sunlight IS NOT NULL
+     GROUP BY sunlight`
+  );
+  const result: Record<SunlightCategory, number> = {
+    'Full sun': 0,
+    'Partial sun': 0,
+    'Full shade': 0,
+  };
+  for (const row of rows) {
+    if (row.sunlight && row.sunlight in result) {
+      result[row.sunlight as SunlightCategory] = Number(row.count);
+    }
+  }
+  return result;
+}
+
 export async function getFavoritePlantIdsLocal(
   db: SQLiteDatabase,
   userId: string
@@ -96,8 +166,9 @@ export async function upsertPlantsFromServerInner(
     await db.runAsync(
       `INSERT INTO plants_local (
         id, common_name, scientific_name, family, description, native_region,
-        habitat, bloom_season, image_url, is_published, created_at, updated_at, deleted_at, synced_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        habitat, bloom_season, image_url, sunlight, soil, water, growing_conditions,
+        is_published, created_at, updated_at, deleted_at, synced_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         common_name = excluded.common_name,
         scientific_name = excluded.scientific_name,
@@ -107,6 +178,10 @@ export async function upsertPlantsFromServerInner(
         habitat = excluded.habitat,
         bloom_season = excluded.bloom_season,
         image_url = excluded.image_url,
+        sunlight = COALESCE(excluded.sunlight, plants_local.sunlight),
+        soil = COALESCE(excluded.soil, plants_local.soil),
+        water = COALESCE(excluded.water, plants_local.water),
+        growing_conditions = COALESCE(excluded.growing_conditions, plants_local.growing_conditions),
         is_published = excluded.is_published,
         updated_at = excluded.updated_at,
         deleted_at = excluded.deleted_at,
@@ -120,6 +195,10 @@ export async function upsertPlantsFromServerInner(
       plant.habitat,
       plant.bloomSeason,
       plant.imageUrl,
+      plant.sunlight ?? null,
+      plant.soil ?? null,
+      plant.water ?? null,
+      plant.growingConditions ?? null,
       plant.isPublished ? 1 : 0,
       plant.createdAt,
       plant.updatedAt,
@@ -136,6 +215,64 @@ export async function upsertPlantsFromServer(
   if (plants.length === 0) return;
   await runDbTransaction(db, () => upsertPlantsFromServerInner(db, plants));
   notifyDataChanged();
+}
+
+const CATALOG_SEEDED_KEY = 'curated_catalog_seeded_v1';
+
+/**
+ * Bundles the curated 56-species native plant catalog into local SQLite on first run.
+ * Uses INSERT ... ON CONFLICT(id) DO NOTHING so it never overwrites server/admin records
+ * or user changes, and never touches mutation_outbox (plants are admin-managed online-only).
+ */
+export async function ensureLocalCatalogSeeded(
+  db: SQLiteDatabase,
+  options: { force?: boolean } = {}
+): Promise<number> {
+  if (!options.force) {
+    const row = await db.getFirstAsync<{ value: string }>(
+      `SELECT value FROM sync_state WHERE user_id = '' AND key = ?`,
+      CATALOG_SEEDED_KEY
+    );
+    if (row?.value === '1') {
+      return 0;
+    }
+  }
+
+  await runDbTransaction(db, async () => {
+    for (const item of CURATED_PLANTS) {
+      await db.runAsync(
+        `INSERT INTO plants_local (
+          id, common_name, scientific_name, family, description, native_region,
+          habitat, bloom_season, image_url, sunlight, soil, water, growing_conditions,
+          is_published, created_at, updated_at, deleted_at, synced_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?)
+        ON CONFLICT(id) DO NOTHING`,
+        item.id,
+        item.commonName,
+        item.scientificName,
+        item.family,
+        item.description,
+        item.nativeRegion,
+        item.habitat,
+        item.bloomSeason,
+        item.imageUrl,
+        item.sunlight,
+        item.soil,
+        item.water,
+        item.growingConditions,
+        CURATED_CATALOG_TIMESTAMP,
+        CURATED_CATALOG_TIMESTAMP,
+        Date.now()
+      );
+    }
+    await db.runAsync(
+      `INSERT INTO sync_state (user_id, key, value) VALUES ('', ?, '1')
+       ON CONFLICT(user_id, key) DO UPDATE SET value = '1'`,
+      CATALOG_SEEDED_KEY
+    );
+  });
+  notifyDataChanged();
+  return CURATED_PLANTS.length;
 }
 
 export async function applyPlantSoftDeleteLocal(

@@ -9,7 +9,8 @@ import { StatusCard } from '@/components/StatusCard';
 import { PlantCard } from '@/components/plants/PlantCard';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
-import { colors, spacing } from '@/constants/theme';
+import { spacing } from '@/constants/theme';
+import { useTheme } from '@/theme/ThemeContext';
 import { upsertPlantsFromServer } from '@/db/repositories/plants-repository';
 import { adminDeletePlant, fetchPlants } from '@/services/api-client';
 import { useSync } from '@/sync/SyncContext';
@@ -17,6 +18,7 @@ import { mapPlantDto } from '@/types/api';
 import type { Plant } from '@/types';
 
 export default function AdminPlantsScreen() {
+  const { colors } = useTheme();
   const router = useRouter();
   const db = useSQLiteContext();
   const { isOnline, triggerDebouncedSync } = useSync();
@@ -114,7 +116,12 @@ export default function AdminPlantsScreen() {
 
   if (!isOnline) {
     return (
-      <View style={styles.offlineContainer}>
+      <View
+        style={[
+          styles.offlineContainer,
+          { backgroundColor: colors.background },
+        ]}
+      >
         <StatusCard
           tone="warning"
           title="Admin management requires a connection"
@@ -126,7 +133,7 @@ export default function AdminPlantsScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.headerSection}>
         <Button
           label="+ Add new plant"
@@ -176,11 +183,7 @@ export default function AdminPlantsScreen() {
         renderItem={({ item }) => (
           <View>
             <PlantCard
-              commonName={item.commonName}
-              scientificName={item.scientificName}
-              family={item.family}
-              nativeRegion={item.nativeRegion}
-              bloomSeason={item.bloomSeason}
+              plant={item}
               isPublished={item.isPublished}
               rightActionLabel="Edit"
               onPress={() =>
@@ -192,7 +195,7 @@ export default function AdminPlantsScreen() {
             />
             <View style={styles.archiveRow}>
               <Text
-                style={styles.archiveLink}
+                style={[styles.archiveLink, { color: colors.danger }]}
                 onPress={() => handleArchive(item)}
                 accessibilityRole="button"
               >
@@ -202,7 +205,9 @@ export default function AdminPlantsScreen() {
           </View>
         )}
       />
-      {isLoading && plants.length > 0 ? <Text style={styles.loadingHint}>Refreshing…</Text> : null}
+      {isLoading && plants.length > 0 ? (
+        <Text style={[styles.loadingHint, { color: colors.textMuted }]}>Refreshing…</Text>
+      ) : null}
     </View>
   );
 }
@@ -210,7 +215,6 @@ export default function AdminPlantsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   offlineContainer: {
     flex: 1,
@@ -234,14 +238,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   archiveLink: {
-    color: colors.danger,
     fontSize: 12,
     fontWeight: '600',
   },
   loadingHint: {
     textAlign: 'center',
     fontSize: 12,
-    color: colors.textMuted,
     paddingBottom: spacing.sm,
   },
 });

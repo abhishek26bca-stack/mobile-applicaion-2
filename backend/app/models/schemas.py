@@ -30,6 +30,10 @@ class PlantBase(BaseModel):
     habitat: str | None = Field(default=None, max_length=300)
     bloom_season: str | None = Field(default=None, max_length=120)
     image_url: str | None = Field(default=None, max_length=1000)
+    sunlight: str | None = Field(default=None, max_length=120)
+    soil: str | None = Field(default=None, max_length=500)
+    water: str | None = Field(default=None, max_length=500)
+    growing_conditions: str | None = Field(default=None, max_length=5000)
     is_published: bool = True
 
 
@@ -46,6 +50,10 @@ class PlantUpdate(BaseModel):
     habitat: str | None = Field(default=None, max_length=300)
     bloom_season: str | None = Field(default=None, max_length=120)
     image_url: str | None = Field(default=None, max_length=1000)
+    sunlight: str | None = Field(default=None, max_length=120)
+    soil: str | None = Field(default=None, max_length=500)
+    water: str | None = Field(default=None, max_length=500)
+    growing_conditions: str | None = Field(default=None, max_length=5000)
     is_published: bool | None = None
 
 
@@ -59,6 +67,10 @@ class PlantOut(BaseModel):
     habitat: str | None = None
     bloom_season: str | None = None
     image_url: str | None = None
+    sunlight: str | None = None
+    soil: str | None = None
+    water: str | None = None
+    growing_conditions: str | None = None
     is_published: bool
     created_by: str | None = None
     updated_by: str | None = None

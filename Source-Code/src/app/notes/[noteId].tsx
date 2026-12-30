@@ -1,23 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingScreen } from '@/components/feedback/LoadingScreen';
 import { StatusCard } from '@/components/StatusCard';
 import { PlantPickerModal } from '@/components/plants/PlantPickerModal';
-import { SyncStateBadge } from '@/components/ui/Badge';
+import { Badge, SyncStateBadge } from '@/components/ui/Badge';
+import { AppHeader } from '@/components/ui/AppHeader';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/TextField';
-import { colors, radius, spacing } from '@/constants/theme';
+import { radius, spacing } from '@/constants/theme';
 import { getPlantLocal } from '@/db/repositories/plants-repository';
 import {
   deleteNoteLocal,
@@ -27,10 +31,11 @@ import {
   saveNoteLocal,
   type ConflictResolution,
 } from '@/db/repositories/notes-repository';
-import { useAuth } from '@/features/auth/AuthContext';
+import { useLocalUser } from '@/hooks/useLocalUser';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { parseObservedDate, toDateInputValue } from '@/lib/date';
 import { useSync } from '@/sync/SyncContext';
+import { useTheme } from '@/theme/ThemeContext';
 import type { PlantNote } from '@/types';
 import type { NoteDto } from '@/types/api';
 
@@ -93,26 +98,24 @@ export default function NoteEditorScreen() {
     plantId?: string;
   }>();
   const isNew = noteId === 'new';
+  const { colors } = useTheme();
   const router = useRouter();
-  const navigation = useNavigation();
   const db = useSQLiteContext();
-  const { user } = useAuth();
+  const { localUserId, isGuest } = useLocalUser();
   const { triggerDebouncedSync, isOnline } = useSync();
-  const userId = user?.id ?? '';
-
-  useEffect(() => {
-    navigation.setOptions({ title: isNew ? 'New field note' : 'Edit field note' });
-  }, [navigation, isNew]);
 
   const { data: existingNote, isLoading } = useLiveQuery(
-    () => (isNew || !userId ? Promise.resolve(null) : getNoteLocal(db, userId, noteId)),
-    [isNew, userId, noteId],
+    () => (isNew ? Promise.resolve(null) : getNoteLocal(db, localUserId, noteId)),
+    [isNew, localUserId, noteId],
     null
   );
 
   const { data: conflict } = useLiveQuery(
-    () => (isNew || !userId ? Promise.resolve(null) : getNoteConflict(db, userId, noteId)),
-    [isNew, userId, noteId, existingNote?.syncState],
+    () =>
+      isNew || isGuest
+        ? Promise.resolve(null)
+        : getNoteConflict(db, localUserId, noteId),
+    [isNew, isGuest, localUserId, noteId, existingNote?.syncState],
     null
   );
 
@@ -140,13 +143,13 @@ export default function NoteEditorScreen() {
     null
   );
 
-  const navigateBack = () => {
+  const navigateBack = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace('/(tabs)/notes');
     }
-  };
+  }, [router]);
 
   const handleSave = async () => {
     setError(null);
@@ -169,7 +172,7 @@ export default function NoteEditorScreen() {
 
     setIsSaving(true);
     try {
-      await saveNoteLocal(db, userId, {
+      await saveNoteLocal(db, localUserId, {
         id: isNew ? undefined : noteId,
         plantId: selectedPlantId,
         title: title.trim() ? title : null,
@@ -177,7 +180,7 @@ export default function NoteEditorScreen() {
         locationText: locationText.trim() ? locationText : null,
         observedAt: observedAtIso,
       });
-      triggerDebouncedSync(700);
+      if (!isGuest) triggerDebouncedSync(700);
       navigateBack();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save note.');
@@ -187,32 +190,43 @@ export default function NoteEditorScreen() {
   };
 
   const handleDelete = () => {
-    Alert.alert('Delete note?', 'This removes the note from your devices on the next sync.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void deleteNoteLocal(db, userId, noteId)
-            .then(() => {
-              triggerDebouncedSync(700);
-              navigateBack();
-            })
-            .catch((err: unknown) => {
-              setError(err instanceof Error ? err.message : 'Could not delete note.');
-            });
+    Alert.alert(
+      'Delete note?',
+      isGuest
+        ? 'This permanently removes the note from this device.'
+        : 'This removes the note from your devices on the next sync.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void deleteNoteLocal(db, localUserId, noteId)
+              .then(() => {
+                if (!isGuest) triggerDebouncedSync(700);
+                navigateBack();
+              })
+              .catch((err: unknown) => {
+                setError(err instanceof Error ? err.message : 'Could not delete note.');
+              });
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const handleResolveConflict = async (resolution: ConflictResolution) => {
     setError(null);
     setIsSaving(true);
     try {
-      const resultingId = await resolveNoteConflict(db, userId, noteId, resolution);
+      const resultingId = await resolveNoteConflict(
+        db,
+        localUserId,
+        noteId,
+        resolution
+      );
       if (resolution === 'keep-server') {
-        const refreshed = await getNoteLocal(db, userId, noteId);
+        const refreshed = await getNoteLocal(db, localUserId, noteId);
         if (refreshed) {
           setForm((prev) => ({
             ...prev,
@@ -248,10 +262,14 @@ export default function NoteEditorScreen() {
 
   if (!isNew && !existingNote) {
     return (
-      <View style={styles.center}>
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
         <EmptyState
           title="Note not found"
-          message="This note may have been deleted on another device or belongs to a different account."
+          message={
+            isGuest
+              ? 'This note is no longer on this device.'
+              : 'This note may have been deleted on another device or belongs to a different account.'
+          }
         >
           <Button label="Back to my notes" onPress={() => router.replace('/(tabs)/notes')} />
         </EmptyState>
@@ -259,203 +277,278 @@ export default function NoteEditorScreen() {
     );
   }
 
-  const serverDto: NoteDto | null = conflict ? parseJsonSafe<NoteDto>(conflict.serverJson) : null;
+  const serverDto: NoteDto | null = conflict
+    ? parseJsonSafe<NoteDto>(conflict.serverJson)
+    : null;
   const localSnapshot: LocalSnapshot | null = conflict
     ? parseJsonSafe<LocalSnapshot>(conflict.localJson)
     : null;
   const isDeleteConflict = Boolean(localSnapshot?.deleted_at);
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {!isNew && existingNote ? (
-        <View style={styles.statusRow}>
-          <SyncStateBadge state={existingNote.syncState} />
-        </View>
-      ) : null}
-
-      {error ? <StatusCard tone="error" title="Check your note" message={error} /> : null}
-
-      {/* Conflict review UI */}
-      {conflict ? (
-        <View style={styles.conflictBox}>
-          <StatusCard
-            tone="warning"
-            title={isDeleteConflict ? 'Delete conflict' : 'Version conflict'}
-            message={
-              isDeleteConflict
-                ? 'You deleted this note on this device, but it was also edited elsewhere. Choose how to resolve it — nothing has been overwritten.'
-                : 'This note was changed elsewhere after your last sync. Compare both versions below and pick what to keep. Your changes are not lost.'
-            }
-          />
-
-          <View style={styles.compareCard}>
-            <Text style={styles.compareHeading}>Your version (on this device)</Text>
-            {localSnapshot ? (
-              <>
-                {localSnapshot.deleted_at ? (
-                  <Text style={styles.deletedTag}>Marked for deletion locally</Text>
-                ) : null}
-                <Text style={styles.compareTitle}>{localSnapshot.title || '(No title)'}</Text>
-                <Text style={styles.compareBody}>{localSnapshot.body}</Text>
-                {localSnapshot.location_text ? (
-                  <Text style={styles.compareMeta}>Location: {localSnapshot.location_text}</Text>
-                ) : null}
-                {localSnapshot.observed_at ? (
-                  <Text style={styles.compareMeta}>
-                    Observed: {localSnapshot.observed_at.slice(0, 10)}
-                  </Text>
-                ) : null}
-              </>
-            ) : null}
-          </View>
-
-          <View style={styles.compareCard}>
-            <Text style={styles.compareHeading}>Server version (other device / cloud)</Text>
-            {serverDto ? (
-              serverDto.deleted_at ? (
-                <Text style={styles.deletedTag}>Deleted on the server</Text>
-              ) : (
-                <>
-                  <Text style={styles.compareTitle}>{serverDto.title || '(No title)'}</Text>
-                  <Text style={styles.compareBody}>{serverDto.body}</Text>
-                  {serverDto.location_text ? (
-                    <Text style={styles.compareMeta}>Location: {serverDto.location_text}</Text>
-                  ) : null}
-                  {serverDto.observed_at ? (
-                    <Text style={styles.compareMeta}>
-                      Observed: {serverDto.observed_at.slice(0, 10)}
-                    </Text>
-                  ) : null}
-                </>
-              )
-            ) : null}
-          </View>
-
-          <View style={styles.resolutionButtons}>
-            <Button
-              label="Keep mine (use my version)"
-              onPress={() => {
-                void handleResolveConflict('keep-mine');
-              }}
-              loading={isSaving}
-            />
-            <Button
-              label="Use server version"
-              variant="secondary"
-              onPress={() => {
-                void handleResolveConflict('keep-server');
-              }}
-              disabled={isSaving}
-            />
-            <Button
-              label="Keep both (save mine as a new note)"
-              variant="secondary"
-              onPress={() => {
-                void handleResolveConflict('keep-both');
-              }}
-              disabled={isSaving}
-            />
-          </View>
-        </View>
-      ) : null}
-
-      <View style={styles.card}>
-        <Text style={styles.label}>Plant</Text>
-        <Pressable
-          onPress={() => setPickerVisible(true)}
-          style={styles.plantSelector}
-        >
-          {selectedPlant ? (
-            <View>
-              <Text style={styles.plantCommonName}>{selectedPlant.commonName}</Text>
-              <Text style={styles.plantScientificName}>{selectedPlant.scientificName}</Text>
-            </View>
-          ) : selectedPlantId ? (
-            <Text style={styles.plantPlaceholder}>Plant ID: {selectedPlantId}</Text>
-          ) : (
-            <Text style={styles.plantPlaceholder}>Tap to choose a native plant…</Text>
-          )}
-        </Pressable>
-
-        <TextField
-          label="Title (optional)"
-          placeholder="e.g. First bloom of the season"
-          value={title}
-          onChangeText={(value) => setForm((prev) => ({ ...prev, title: value }))}
-          maxLength={200}
-        />
-        <TextField
-          label="Observation notes"
-          placeholder="Describe what you saw, pollinators, growth stage, conditions…"
-          value={body}
-          onChangeText={(value) => setForm((prev) => ({ ...prev, body: value }))}
-          multiline
-          numberOfLines={6}
-        />
-        <TextField
-          label="Location (optional)"
-          placeholder="e.g. Creek trail, north meadow"
-          value={locationText}
-          onChangeText={(value) => setForm((prev) => ({ ...prev, locationText: value }))}
-          maxLength={300}
-        />
-        <TextField
-          label="Observation date (optional)"
-          placeholder="YYYY-MM-DD"
-          hint="Leave blank to omit. Example: 2026-05-14"
-          value={observedDate}
-          onChangeText={(value) => setForm((prev) => ({ ...prev, observedDate: value }))}
-          autoCapitalize="none"
-          keyboardType="numbers-and-punctuation"
-          maxLength={10}
-        />
-
-        <Text style={styles.hintText}>
-          {isOnline
-            ? 'Saves offline instantly and syncs to your account automatically.'
-            : 'You are offline — this note saves to your device now and syncs when you reconnect.'}
-        </Text>
-
-        {conflict ? (
-          <StatusCard
-            tone="info"
-            title="Resolve conflict first"
-            message="Use one of the conflict options above before editing and saving this note."
-          />
-        ) : (
-          <Button
-            label={isNew ? 'Save note' : 'Save changes'}
-            onPress={() => {
-              void handleSave();
-            }}
-            loading={isSaving}
-          />
-        )}
-
-        {!isNew ? (
-          <Button
-            label="Delete note"
-            variant="danger"
-            onPress={handleDelete}
-            disabled={isSaving}
-          />
-        ) : null}
-      </View>
-
-      <PlantPickerModal
-        visible={pickerVisible}
-        userId={userId}
-        selectedPlantId={selectedPlantId}
-        onSelect={(plant) =>
-          setForm((prev) => ({ ...prev, plantId: plant.id }))
-        }
-        onClose={() => setPickerVisible(false)}
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <AppHeader
+        title={isNew ? 'New field note' : 'Edit field note'}
+        subtitle={isGuest ? 'Saved privately on this device' : undefined}
+        showBack
+        onBack={navigateBack}
       />
-    </ScrollView>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
+          {!isNew && existingNote ? (
+            <View style={styles.statusRow}>
+              {isGuest ? (
+                <Badge label="On this device" tone="success" />
+              ) : (
+                <SyncStateBadge state={existingNote.syncState} />
+              )}
+            </View>
+          ) : null}
+
+          {error ? (
+            <StatusCard tone="error" title="Check your note" message={error} />
+          ) : null}
+
+          {/* Conflict review UI */}
+          {conflict ? (
+            <View style={styles.conflictBox}>
+              <StatusCard
+                tone="warning"
+                title={isDeleteConflict ? 'Delete conflict' : 'Version conflict'}
+                message={
+                  isDeleteConflict
+                    ? 'You deleted this note on this device, but it was also edited elsewhere. Choose how to resolve it — nothing has been overwritten.'
+                    : 'This note was changed elsewhere after your last sync. Compare both versions below and pick what to keep. Your changes are not lost.'
+                }
+              />
+
+              <Card variant="outlined" contentStyle={styles.compareCard}>
+                <Text style={[styles.compareHeading, { color: colors.primaryDark }]}>
+                  Your version (on this device)
+                </Text>
+                {localSnapshot ? (
+                  <>
+                    {localSnapshot.deleted_at ? (
+                      <Text style={[styles.deletedTag, { color: colors.danger }]}>
+                        Marked for deletion locally
+                      </Text>
+                    ) : null}
+                    <Text style={[styles.compareTitle, { color: colors.text }]}>
+                      {localSnapshot.title || '(No title)'}
+                    </Text>
+                    <Text style={[styles.compareBody, { color: colors.text }]}>
+                      {localSnapshot.body}
+                    </Text>
+                    {localSnapshot.location_text ? (
+                      <Text style={[styles.compareMeta, { color: colors.textMuted }]}>
+                        Location: {localSnapshot.location_text}
+                      </Text>
+                    ) : null}
+                    {localSnapshot.observed_at ? (
+                      <Text style={[styles.compareMeta, { color: colors.textMuted }]}>
+                        Observed: {localSnapshot.observed_at.slice(0, 10)}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : null}
+              </Card>
+
+              <Card variant="outlined" contentStyle={styles.compareCard}>
+                <Text style={[styles.compareHeading, { color: colors.primaryDark }]}>
+                  Server version (other device / cloud)
+                </Text>
+                {serverDto ? (
+                  serverDto.deleted_at ? (
+                    <Text style={[styles.deletedTag, { color: colors.danger }]}>
+                      Deleted on the server
+                    </Text>
+                  ) : (
+                    <>
+                      <Text style={[styles.compareTitle, { color: colors.text }]}>
+                        {serverDto.title || '(No title)'}
+                      </Text>
+                      <Text style={[styles.compareBody, { color: colors.text }]}>
+                        {serverDto.body}
+                      </Text>
+                      {serverDto.location_text ? (
+                        <Text style={[styles.compareMeta, { color: colors.textMuted }]}>
+                          Location: {serverDto.location_text}
+                        </Text>
+                      ) : null}
+                      {serverDto.observed_at ? (
+                        <Text style={[styles.compareMeta, { color: colors.textMuted }]}>
+                          Observed: {serverDto.observed_at.slice(0, 10)}
+                        </Text>
+                      ) : null}
+                    </>
+                  )
+                ) : null}
+              </Card>
+
+              <View style={styles.resolutionButtons}>
+                <Button
+                  label="Keep mine (use my version)"
+                  onPress={() => {
+                    void handleResolveConflict('keep-mine');
+                  }}
+                  loading={isSaving}
+                />
+                <Button
+                  label="Use server version"
+                  variant="secondary"
+                  onPress={() => {
+                    void handleResolveConflict('keep-server');
+                  }}
+                  disabled={isSaving}
+                />
+                <Button
+                  label="Keep both (save mine as a new note)"
+                  variant="secondary"
+                  onPress={() => {
+                    void handleResolveConflict('keep-both');
+                  }}
+                  disabled={isSaving}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          <Card variant="outlined" contentStyle={styles.formCard}>
+            <Text style={[styles.label, { color: colors.text }]}>Plant</Text>
+            <Pressable
+              onPress={() => setPickerVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Choose a plant for this note"
+              style={[
+                styles.plantSelector,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+              ]}
+            >
+              {selectedPlant ? (
+                <View>
+                  <Text style={[styles.plantCommonName, { color: colors.text }]}>
+                    {selectedPlant.commonName}
+                  </Text>
+                  <Text
+                    style={[styles.plantScientificName, { color: colors.textMuted }]}
+                  >
+                    {selectedPlant.scientificName}
+                  </Text>
+                </View>
+              ) : selectedPlantId ? (
+                <Text style={[styles.plantPlaceholder, { color: colors.primaryDark }]}>
+                  Plant ID: {selectedPlantId}
+                </Text>
+              ) : (
+                <Text style={[styles.plantPlaceholder, { color: colors.primary }]}>
+                  Tap to choose a native plant…
+                </Text>
+              )}
+            </Pressable>
+
+            <TextField
+              label="Title (optional)"
+              placeholder="e.g. First bloom of the season"
+              value={title}
+              onChangeText={(value) =>
+                setForm((prev) => ({ ...prev, title: value }))
+              }
+              maxLength={200}
+            />
+            <TextField
+              label="Observation notes"
+              placeholder="Describe what you saw, pollinators, growth stage, conditions…"
+              value={body}
+              onChangeText={(value) =>
+                setForm((prev) => ({ ...prev, body: value }))
+              }
+              multiline
+              numberOfLines={6}
+            />
+            <TextField
+              label="Location (optional)"
+              placeholder="e.g. Creek trail, north meadow"
+              value={locationText}
+              onChangeText={(value) =>
+                setForm((prev) => ({ ...prev, locationText: value }))
+              }
+              maxLength={300}
+            />
+            <TextField
+              label="Observation date (optional)"
+              placeholder="YYYY-MM-DD"
+              hint="Leave blank to omit. Example: 2026-05-14"
+              value={observedDate}
+              onChangeText={(value) =>
+                setForm((prev) => ({ ...prev, observedDate: value }))
+              }
+              autoCapitalize="none"
+              keyboardType="numbers-and-punctuation"
+              maxLength={10}
+            />
+
+            <Text style={[styles.hintText, { color: colors.textMuted }]}>
+              {isGuest
+                ? 'Saved privately on this device — works completely offline. Sign in from Profile to sync notes across devices.'
+                : isOnline
+                  ? 'Saves offline instantly and syncs to your account automatically.'
+                  : 'You are offline — this note saves to your device now and syncs when you reconnect.'}
+            </Text>
+
+            {conflict ? (
+              <StatusCard
+                tone="info"
+                title="Resolve conflict first"
+                message="Use one of the conflict options above before editing and saving this note."
+              />
+            ) : (
+              <Button
+                label={isNew ? 'Save note' : 'Save changes'}
+                onPress={() => {
+                  void handleSave();
+                }}
+                loading={isSaving}
+              />
+            )}
+
+            {!isNew ? (
+              <Button
+                label="Delete note"
+                variant="danger"
+                onPress={handleDelete}
+                disabled={isSaving}
+              />
+            ) : null}
+          </Card>
+
+          <PlantPickerModal
+            visible={pickerVisible}
+            userId={localUserId}
+            selectedPlantId={selectedPlantId}
+            onSelect={(plant) =>
+              setForm((prev) => ({ ...prev, plantId: plant.id }))
+            }
+            onClose={() => setPickerVisible(false)}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
   center: {
     flex: 1,
     justifyContent: 'center',
@@ -469,62 +562,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
   },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
+  formCard: {
     gap: spacing.md,
   },
   label: {
     fontSize: 14,
     fontWeight: '600',
-    color: colors.text,
   },
   plantSelector: {
-    backgroundColor: colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.sm,
     padding: spacing.md,
+    marginBottom: spacing.sm,
   },
   plantCommonName: {
     fontSize: 16,
     fontWeight: '700',
-    color: colors.text,
   },
   plantScientificName: {
     fontSize: 13,
     fontStyle: 'italic',
-    color: colors.textMuted,
     marginTop: 2,
   },
   plantPlaceholder: {
     fontSize: 15,
-    color: colors.primary,
     fontWeight: '600',
   },
   hintText: {
     fontSize: 12,
-    color: colors.textMuted,
     lineHeight: 18,
   },
   conflictBox: {
     gap: spacing.md,
   },
   compareCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
     gap: spacing.xs,
   },
   compareHeading: {
     fontSize: 13,
     fontWeight: '800',
-    color: colors.primaryDark,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
     marginBottom: spacing.xs,
@@ -532,21 +608,17 @@ const styles = StyleSheet.create({
   compareTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: colors.text,
   },
   compareBody: {
     fontSize: 14,
-    color: colors.text,
     lineHeight: 20,
   },
   compareMeta: {
     fontSize: 12,
-    color: colors.textMuted,
   },
   deletedTag: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.danger,
     marginBottom: spacing.xs,
   },
   resolutionButtons: {

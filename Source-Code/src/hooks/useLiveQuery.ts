@@ -13,12 +13,24 @@ export function useLiveQuery<T>(
   queryFn: () => Promise<T>,
   deps: readonly unknown[],
   initialValue: T
-): { data: T; isLoading: boolean; refresh: () => Promise<void> } {
+): {
+  data: T;
+  isLoading: boolean;
+  error: Error | null;
+  refresh: () => Promise<void>;
+  reload: () => Promise<void>;
+} {
   const key = JSON.stringify(deps);
-  const [state, setState] = useState<{ key: string; data: T; loaded: boolean }>({
+  const [state, setState] = useState<{
+    key: string;
+    data: T;
+    loaded: boolean;
+    error: Error | null;
+  }>({
     key,
     data: initialValue,
     loaded: false,
+    error: null,
   });
 
   const queryRef = useRef(queryFn);
@@ -29,9 +41,10 @@ export function useLiveQuery<T>(
   const runQuery = useCallback(async () => {
     try {
       const value = await queryRef.current();
-      setState({ key, data: value, loaded: true });
-    } catch {
-      setState((prev) => ({ key, data: prev.data, loaded: true }));
+      setState({ key, data: value, loaded: true, error: null });
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      setState((prev) => ({ key, data: prev.data, loaded: true, error }));
     }
   }, [key]);
 
@@ -40,12 +53,13 @@ export function useLiveQuery<T>(
     queryRef.current()
       .then((value) => {
         if (!cancelled) {
-          setState({ key, data: value, loaded: true });
+          setState({ key, data: value, loaded: true, error: null });
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!cancelled) {
-          setState((prev) => ({ key, data: prev.data, loaded: true }));
+          const error = err instanceof Error ? err : new Error(String(err));
+          setState((prev) => ({ key, data: prev.data, loaded: true, error }));
         }
       });
     return () => {
@@ -69,6 +83,8 @@ export function useLiveQuery<T>(
   return {
     data: isCurrent ? state.data : initialValue,
     isLoading: !(isCurrent && state.loaded),
+    error: isCurrent ? state.error : null,
     refresh: runQuery,
+    reload: runQuery,
   };
 }

@@ -7,15 +7,19 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 
 import { StatusCard } from '@/components/StatusCard';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
-import { colors, radius, spacing } from '@/constants/theme';
+import { radius, spacing } from '@/constants/theme';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function SignInScreen() {
+  const { colors } = useTheme();
+  const router = useRouter();
   const { signIn, isConfigured } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,6 +35,7 @@ export default function SignInScreen() {
     setIsSubmitting(true);
     try {
       await signIn(email, password);
+      router.replace('/(tabs)');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not sign in. Please try again.');
     } finally {
@@ -40,7 +45,7 @@ export default function SignInScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.flex}
+      style={[styles.flex, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
@@ -48,23 +53,33 @@ export default function SignInScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.hero}>
-          <Text style={styles.brand}>Native Plant Finder Notes</Text>
-          <Text style={styles.tagline}>
-            Discover native plants offline and keep private field notes wherever you go.
+          <View style={[styles.leafBadge, { backgroundColor: colors.primarySoft }]}>
+            <Ionicons name="leaf" size={28} color={colors.primary} />
+          </View>
+          <Text style={[styles.brand, { color: colors.primaryDark }]}>
+            Native Plant Finder Notes
+          </Text>
+          <Text style={[styles.tagline, { color: colors.textMuted }]}>
+            Sign in to sync private field notes and favourites across your devices.
           </Text>
         </View>
 
         {!isConfigured ? (
           <StatusCard
-            tone="warning"
-            title="Supabase is not configured"
-            message="Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to Source-Code/.env.local and restart Expo."
+            tone="info"
+            title="Accounts are optional right now"
+            message="Cloud accounts aren’t configured in this build, but you can browse the full plant catalog and keep private notes on this device. Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to enable sign-in."
           />
         ) : null}
 
         {error ? <StatusCard tone="error" title="Sign-in failed" message={error} /> : null}
 
-        <View style={styles.formCard}>
+        <View
+          style={[
+            styles.formCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
           <TextField
             label="Email"
             placeholder="you@example.com"
@@ -73,6 +88,7 @@ export default function SignInScreen() {
             keyboardType="email-address"
             value={email}
             onChangeText={setEmail}
+            leftIcon="mail-outline"
           />
           <TextField
             label="Password"
@@ -81,6 +97,7 @@ export default function SignInScreen() {
             autoComplete="password"
             value={password}
             onChangeText={setPassword}
+            leftIcon="lock-closed-outline"
             onSubmitEditing={() => {
               void handleSignIn();
             }}
@@ -96,11 +113,18 @@ export default function SignInScreen() {
         </View>
 
         <View style={styles.footerRow}>
-          <Text style={styles.footerText}>New here? </Text>
-          <Link href="/(auth)/sign-up" style={styles.link}>
+          <Text style={[styles.footerText, { color: colors.textMuted }]}>New here? </Text>
+          <Link href="/(auth)/sign-up" style={[styles.link, { color: colors.primaryDark }]}>
             Create an account
           </Link>
         </View>
+
+        <Button
+          label="Continue browsing without an account"
+          variant="outline"
+          icon="leaf-outline"
+          onPress={() => router.replace('/(tabs)')}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -109,35 +133,39 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   content: {
     flexGrow: 1,
     justifyContent: 'center',
     padding: spacing.xl,
+    paddingTop: spacing.xxl + spacing.lg,
     gap: spacing.lg,
   },
   hero: {
     alignItems: 'center',
     gap: spacing.sm,
   },
+  leafBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.xs,
+  },
   brand: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: '800',
-    color: colors.primaryDark,
     textAlign: 'center',
   },
   tagline: {
     fontSize: 15,
-    color: colors.textMuted,
     textAlign: 'center',
     lineHeight: 22,
   },
   formCard: {
-    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
     padding: spacing.lg,
     gap: spacing.md,
   },
@@ -147,11 +175,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   footerText: {
-    color: colors.textMuted,
     fontSize: 14,
   },
   link: {
-    color: colors.primary,
     fontSize: 14,
     fontWeight: '700',
   },

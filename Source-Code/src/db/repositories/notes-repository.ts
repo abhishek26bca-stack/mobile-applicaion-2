@@ -4,6 +4,7 @@ import type { NoteConflict, NoteListItem, PlantNote } from '@/types';
 import { mapNoteDto, type NoteDto } from '@/types/api';
 import { createUuid } from '@/lib/id';
 import { nowIso } from '@/lib/date';
+import { isGuestUserId } from '../local-user';
 import { notifyDataChanged, runDbTransaction } from '../sqlite';
 import { mapConflictRow, mapNoteRow, type NoteRow } from './mappers';
 import {
@@ -113,11 +114,12 @@ async function insertNewNoteInner(
   input: SaveNoteInput,
   createdAtIso: string
 ): Promise<void> {
+  const isGuest = isGuestUserId(userId);
   await db.runAsync(
     `INSERT INTO plant_notes_local (
       id, plant_id, user_id, title, body, location_text, observed_at,
       created_at, updated_at, deleted_at, sync_state, last_server_updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending', NULL)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
     noteId,
     input.plantId,
     userId,
@@ -126,16 +128,19 @@ async function insertNewNoteInner(
     normalizeOptional(input.locationText),
     input.observedAt ?? null,
     createdAtIso,
-    createdAtIso
+    createdAtIso,
+    isGuest ? 'synced' : 'pending'
   );
-  await enqueueMutationInner(db, {
-    userId,
-    entityType: 'note',
-    entityId: noteId,
-    operation: 'create',
-    payload: notePayloadFromInput(input),
-    baseUpdatedAt: null,
-  });
+  if (!isGuest) {
+    await enqueueMutationInner(db, {
+      userId,
+      entityType: 'note',
+      entityId: noteId,
+      operation: 'create',
+      payload: notePayloadFromInput(input),
+      baseUpdatedAt: null,
+    });
+  }
 }
 
 export async function saveNoteLocal(
@@ -184,10 +189,11 @@ export async function saveNoteLocal(
         await clearOutboxForEntityInner(db, userId, 'note', existing.id);
       }
 
+      const isGuest = isGuestUserId(userId);
       await db.runAsync(
         `UPDATE plant_notes_local
          SET plant_id = ?, title = ?, body = ?, location_text = ?, observed_at = ?,
-             updated_at = ?, sync_state = 'pending'
+             updated_at = ?, sync_state = ?
          WHERE id = ? AND user_id = ?`,
         input.plantId,
         normalizeOptional(input.title),
@@ -195,18 +201,21 @@ export async function saveNoteLocal(
         normalizeOptional(input.locationText),
         input.observedAt ?? null,
         now,
+        isGuest ? 'synced' : 'pending',
         existing.id,
         userId
       );
 
-      await enqueueMutationInner(db, {
-        userId,
-        entityType: 'note',
-        entityId: existing.id,
-        operation: existing.last_server_updated_at ? 'update' : 'create',
-        payload: notePayloadFromInput(input),
-        baseUpdatedAt,
-      });
+      if (!isGuest) {
+        await enqueueMutationInner(db, {
+          userId,
+          entityType: 'note',
+          entityId: existing.id,
+          operation: existing.last_server_updated_at ? 'update' : 'create',
+          payload: notePayloadFromInput(input),
+          baseUpdatedAt,
+        });
+      }
       savedId = existing.id;
       return;
     }
@@ -227,6 +236,12 @@ export async function deleteNoteLocal(
   await runDbTransaction(db, async () => {
     const existing = await getNoteRowInner(db, userId, noteId);
     if (!existing || existing.user_id !== userId) return;
+
+    if (isGuestUserId(userId)) {
+      await db.runAsync('DELETE FROM note_conflicts WHERE note_id = ? AND user_id = ?', noteId, userId);
+      await db.runAsync('DELETE FROM plant_notes_local WHERE id = ? AND user_id = ?', noteId, userId);
+      return;
+    }
 
     const outboxForNote = await listOutboxForEntity(db, userId, 'note', noteId);
     const hasPendingCreate = outboxForNote.some(

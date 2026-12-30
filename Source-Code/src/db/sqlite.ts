@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { DATABASE_VERSION, MIGRATION_001_SQL } from './schema';
+import { DATABASE_VERSION, MIGRATION_001_SQL, MIGRATION_002_SQL } from './schema';
 
 export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA foreign_keys = ON;');
@@ -19,6 +19,11 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
   if (currentVersion === 0) {
     await db.execAsync(MIGRATION_001_SQL);
     currentVersion = 1;
+  }
+
+  if (currentVersion < 2) {
+    await db.execAsync(MIGRATION_002_SQL);
+    currentVersion = 2;
   }
 
   await db.execAsync(`PRAGMA user_version = ${currentVersion};`);

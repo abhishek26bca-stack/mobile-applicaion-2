@@ -1,12 +1,17 @@
 # Native Plant Finder Notes — Implementation Plan
 
 ## Status / Scope
-- **Phase 1 foundation implemented and verified** (approved by user; changes intentionally left uncommitted/unstaged).
-  - Implemented: FastAPI service (`backend/`) with SQL migration `0001_init.sql` (RLS + triggers), JWT (`jwks` RS256/ES256 and HS256 secret) and local-only `dev` auth modes, DB-backed `profiles.role` authorization (`require_admin`), plants CRUD (online-only admin writes), private owner-scoped notes, favorites, `/sync/pull` and `/sync/push` (idempotency by `client_mutation_id`, `base_updated_at` conflict detection, soft-delete tombstones, unpublished-draft isolation), and scripts (`migrate.py`, `seed_plants.py`, `bootstrap_admin.py`).
-  - Implemented: Mobile app (`Source-Code/`) on Expo Router (`src/app/`, typed routes, `Stack.Protected` guards) with Supabase Auth (`AsyncStorage`, `AppState` refresh, offline cached profile), local SQLite (`user_version=1`) repositories, coalescing outbox (notes/favorites only — never plants), `pull -> push -> pull` sync engine with per-user dedupe and backoff, explicit conflict review/resolution (`keep-mine`, `keep-server`, `keep-both`), Settings sync management (Retry/Discard), admin online-only catalog screens, and route guards/error boundaries.
-  - Verified: backend `pytest` (13 passed); mobile `tsc --noEmit` and `expo lint` clean; `expo-doctor` clean (3 moderate transitive npm audit advisories intentionally left unforced); `expo export --platform all` bundles Android/iOS/Web; 22 cross-layer E2E scenarios pass between the real mobile SQLite repositories/sync engine/api-client and a live JWT-mode FastAPI server.
-  - Still pending external setup: running `PostgresRepository` and Supabase cloud Auth against a live Supabase project (requires `DATABASE_URL` + Supabase credentials), on-device manual QA, and native/EAS release builds.
-- Based on the read-only repository audit (Prompt 01). Plan approved with defaults (authenticated MVP, private notes, online-only admin plant writes, offline-first notes/favorites, explicit conflict resolution without silent data loss).
+- **Phase 1 foundation + Prompts 03–07 mobile product experience implemented and verified** (left uncommitted/unstaged by the agent; the user separately committed the Phase 1 baseline as `c860d90`).
+  - Phase 1 (backend & sync): FastAPI service (`backend/`) with SQL migrations `0001_init.sql` (RLS + triggers) and `0002_plant_care_fields.sql`, JWT (`jwks` RS256/ES256 and HS256 secret) and local-only `dev` auth modes, DB-backed `profiles.role` authorization (`require_admin`), plants CRUD (online-only admin writes), private owner-scoped notes, favorites, `/sync/pull` and `/sync/push` (idempotency by `client_mutation_id`, `base_updated_at` conflict detection, soft-delete tombstones, unpublished-draft isolation), and scripts (`migrate.py`, `seed_plants.py`, `bootstrap_admin.py`).
+  - Prompt 03 (RN foundation): Expo SDK 58 + strict TypeScript, Expo Router (`src/app/`, typed routes), env config (`EXPO_PUBLIC_*`) with graceful missing-config handling, themed `ErrorBoundary`, `+not-found`, minimal dependencies (added `expo-system-ui` via SDK-compatible tooling).
+  - Prompt 04 (botanical design system, light & dark): `lightColors`/`darkColors` palettes in `src/constants/theme.ts` (forest greens, white/soft-sage surfaces), `spacing`, `radius`, `typography`; `ThemeProvider`/`useTheme` (`src/theme/ThemeContext.tsx`, persisted `npf.themeMode.v1` = `light`/`dark`/`system`); reusable `Button`, `Card`, `TextField`, `AppHeader`, `Badge`, `FilterChip`, `LoadingIndicator`, `EmptyState`, `ErrorState`, `LoadingScreen`, `OfflineBanner`, `PlantCard`, `PlantImage`, `NoteCard` — no heavy UI library.
+  - Prompt 05 (navigation & screens): 5 bottom tabs — Home (`(tabs)/index.tsx`), Explore Plants (`(tabs)/explore.tsx`, tab label "Explore"), Favourites (`(tabs)/favorites.tsx`), My Notes (`(tabs)/notes.tsx`), Profile (`(tabs)/profile.tsx`) — plus `plants/[plantId]` details and `notes/[noteId]` editor. Legacy `plants.tsx` / `settings.tsx` tabs removed; sync management moved to Profile. Old tab-import paths deleted.
+  - Prompt 06 (Home dashboard): app title header with light/dark toggle, welcome hero card, quick search -> Explore, sunlight shortcut cards with live counts (24/20/12), featured native plants carousel (8 curated featured), recently viewed plants (`npf.recentlyViewed.v1`, clearable + placeholder), and 2×2 navigation shortcuts. All buttons wired and verified.
+  - Prompt 07 (plant catalogue, 50+ species): 56 curated North American native species (`src/data/curated-plants.json`, IDs `10000000-0000-4000-8000-000000000001`–`...0056`; 24 Full sun, 20 Partial sun, 12 Full shade, 8 featured) with 56 bundled local JPGs (`assets/plants/`, `plant-images.ts`), descriptions, family, native region, habitat, bloom season, and 4 care fields (`sunlight`, `soil`, `water`, `growing_conditions`). SQLite schema v2 adds the 4 care columns; local seed uses `ON CONFLICT(id) DO NOTHING`; server upserts use `COALESCE(excluded.<care>, plants_local.<care>)`. `scripts/seed_plants.py` seeds server Postgres from the same JSON (idempotent).
+  - Guest browsing + optional sign-in sync: `(tabs)`, `plants/[plantId]`, `notes/[noteId]` are public. `Stack.Protected` guards only `(auth)` (`guard={!isAuthenticated}`) and `admin` (`guard={isAuthenticated && role === 'admin'}`). Guests use `LOCAL_GUEST_USER_ID` (`src/db/local-user.ts`) for SQLite notes/favorites with `sync_state='synced'` and zero `mutation_outbox` rows, receive 3 starter favorites + 3 starter notes once (`guest_samples_seeded_v1`), and never trigger network sync/fetch. Signed-in notes/favorites remain private per `user_id`, offline-first with coalescing outbox and explicit conflict resolution (`keep-mine`/`keep-server`/`keep-both`) and Profile Retry/Discard.
+  - Verified: backend `pytest` **15/15**; mobile `tsc --noEmit` 0 errors, `expo lint` 0 problems, `expo-doctor` 20/20; `expo export --platform all` bundles Android/iOS/Web; **26/26** cross-layer E2E scenarios pass against a live JWT-mode FastAPI server; **15/15** Playwright mobile-viewport (`390x844` @2x) checks pass against the production web bundle with 14 verified PNG screenshots in `previews/` (3 moderate transitive npm audit advisories intentionally left unforced).
+  - Still pending external setup: running `PostgresRepository` and Supabase cloud Auth against a live Supabase project (requires `DATABASE_URL` + Supabase credentials), physical-device/emulator QA (none available in this environment), and native/EAS release builds.
+- Based on the read-only repository audit (Prompt 01). Original Phase 1 plan approved with authenticated MVP defaults; guest browsing + optional sign-in sync was subsequently adopted for Prompts 03–07.
 - Target stack (requested): **React Native + Expo + TypeScript** (mobile), **Python FastAPI** (REST API), **Supabase PostgreSQL** (primary DB), **Supabase Auth** (identity), **SQLite** (on-device offline store).
 
 ## Audit Baseline (Pre-Implementation Snapshot)
@@ -175,29 +180,32 @@ Common-Template/
 ## 3. Screen Navigation
 
 ### Navigation approach
-- **Target:** Expo Router (file-based) per `Source-Code/AGENTS.md`.
-- **Auth gate:** root layout checks Supabase session; unauthenticated users go to `(auth)`, authenticated users to `(tabs)`.
-- **Role gate:** `(admin)` routes require authenticated user with `admin` role; non-admins are redirected and API remains authoritative.
+- **Implemented:** Expo Router (file-based) in `src/app/` per `Source-Code/AGENTS.md`, using `Tabs` from `expo-router/js-tabs` and `Stack` with `Stack.Protected`.
+- **Guest-friendly auth gate:** `(tabs)`, `plants/[plantId]`, and `notes/[noteId]` are public. `(auth)` uses `Stack.Protected guard={!isAuthenticated}` (`redirectTo="/(tabs)"`); signed-in users visiting auth screens go to tabs.
+- **Role gate:** `admin` routes use `Stack.Protected guard={isAuthenticated && role === 'admin'}` (`redirectTo="/(tabs)"`); non-admins are redirected and the FastAPI API remains authoritative (`403`).
 
-### Route map
+### Route map (as implemented)
 | Route | Screen | Purpose | Access |
 |---|---|---|---|
-| `/(auth)/sign-in` | Sign In | Email/password sign-in (Supabase Auth) | Public (unauthenticated) |
-| `/(auth)/sign-up` | Sign Up | Create account | Public |
-| `/(tabs)/plants` | Plant List | Browse/search/filter native plants (local-first) | Authenticated |
-| `/(tabs)/plants/[plantId]` | Plant Detail | Plant info, favorite toggle, user notes entry point | Authenticated |
-| `/(tabs)/notes` | My Notes | List user notes (offline + synced) | Authenticated |
-| `/(tabs)/notes/[noteId]` | Note Editor/Detail | Create/edit/delete a personal plant note | Authenticated (owner) |
-| `/(tabs)/favorites` | Favorites | Saved plants | Authenticated |
-| `/(tabs)/settings` | Settings/Profile | Profile, sync status, sign out, admin link if admin | Authenticated |
-| `/(admin)/plants` | Admin Plant Management | List/manage catalog entries | Admin only |
-| `/(admin)/plant-form` | Admin Plant Form | Create/edit plant catalog record | Admin only |
+| `/` (`index.tsx`) | Redirect | Redirects to `/(tabs)` | Public |
+| `/(auth)/sign-in` | Sign In | Email/password sign-in (Supabase Auth) + "Continue browsing without an account" | Unauthenticated (`!isAuthenticated`) |
+| `/(auth)/sign-up` | Sign Up | Create account + guest continue | Unauthenticated (`!isAuthenticated`) |
+| `/(tabs)` (`(tabs)/index.tsx`) | Home | Welcome hero, quick search, sunlight shortcuts (24/20/12), featured plants, recently viewed, 2×2 shortcuts, theme toggle | Public |
+| `/(tabs)/explore` | Explore Plants | 56-species searchable catalogue, sunlight & Favourites-only filters, loading/empty/error states | Public |
+| `/(tabs)/favorites` | Favourites | Saved plants (guest-local or account-synced) | Public |
+| `/(tabs)/notes` | My Notes | User's notes (guest on-device badge or sync/conflict badges) | Public |
+| `/(tabs)/profile` | Profile | Appearance (Light/Dark/System), counts, guest sign-in card, or account sync status / "Sync now" / Retry / Discard / sign-out / admin link | Public |
+| `/plants/[plantId]` | Plant Details | Hero photo, badges, Favourite/Field note actions, About, Sunlight/Soil/Water/Bloom care grid, Growing conditions, notes for plant | Public |
+| `/notes/[noteId]` (`new` or UUID) | Note Editor/Detail | Create/edit/delete a personal plant note; conflict review for signed-in users | Public (owner-scoped locally) |
+| `/admin/plants` | Admin Plant Management | List/manage catalog entries (online-only) | Admin only |
+| `/admin/plant-form` | Admin Plant Form | Create/edit plant catalog record incl. care fields | Admin only |
+| `+not-found` | Not Found | Themed fallback screen | Public |
 
 ### Navigation flows
-- **Launch:** splash/bootstrap -> restore Supabase session -> load local SQLite -> route to auth or tabs.
-- **Find plant:** Plants tab -> search/filter locally -> open detail -> optionally favorite/add note.
-- **Create note offline:** Plant detail/Notes -> edit note -> save to SQLite + outbox -> UI shows "Pending sync" -> sync later.
-- **Admin maintenance:** Settings -> Admin (visible only for admin role) -> manage plant catalog -> API writes Postgres -> clients pull updates.
+- **Launch:** splash/bootstrap -> open SQLite, run migrations (v2), seed curated 56 catalog (once), seed guest samples (once) -> restore optional Supabase session -> land on Home (`/(tabs)`).
+- **Find plant:** Home quick search or sunlight shortcut (or Explore tab directly) -> filtered Explore -> Plant Details -> optionally favorite or add field note.
+- **Create note offline:** Plant detail/Notes -> edit note -> save to SQLite (guests: local-only under `LOCAL_GUEST_USER_ID`; signed-in: `sync_state='pending'` + coalesced outbox row -> "Pending sync" -> sync when online).
+- **Admin maintenance:** Profile -> Admin (visible only to signed-in `admin` role) -> manage plant catalog online -> API writes Postgres -> signed-in clients pull updates on sync.
 
 ### UX states (required)
 - Loading, empty, error, offline banner, pending-sync badge, and permission-denied (admin route/API 403).
@@ -225,6 +233,10 @@ Common-Template/
 - `native_region text`
 - `habitat text`
 - `bloom_season text`
+- `sunlight text` (added in `0002_plant_care_fields.sql`; e.g. `Full sun`, `Partial sun`, `Full shade`)
+- `soil text` (added in `0002_plant_care_fields.sql`)
+- `water text` (added in `0002_plant_care_fields.sql`)
+- `growing_conditions text` (added in `0002_plant_care_fields.sql`)
 - `image_url text` (or Supabase Storage path)
 - `is_published boolean not null default true`
 - `created_by uuid FK -> profiles.id`
@@ -274,8 +286,10 @@ Common-Template/
 
 ### 4.2 SQLite (on-device mirror + outbox)
 
+Implemented schema is `user_version = 2` (`MIGRATION_001_SQL` + `MIGRATION_002_SQL` in `Source-Code/src/db/schema.ts`). Sync metadata uses `sync_state` (key/value per `user_id`) instead of a separate `is_dirty` flag on plants.
+
 #### Mirror tables
-- `plants_local` — mirrors `plants` fields + `synced_at`, `is_dirty` (usually false; admin edits not done offline by default).
+- `plants_local` — mirrors `plants` fields (including `sunlight`, `soil`, `water`, `growing_conditions` added by `MIGRATION_002_SQL` + `idx_plants_local_sunlight`) + `synced_at`; `deleted_at` tombstone column. Seeded once from bundled `curated-plants.json` (`curated_catalog_seeded_v1`).
 - `plant_notes_local` — mirrors `plant_notes` + `sync_state` (`synced|pending|conflict|error`), `last_server_updated_at`.
 - `favorites_local` — mirrors `favorites` + `sync_state`.
 - `profile_local` — minimal current user profile/role cache.

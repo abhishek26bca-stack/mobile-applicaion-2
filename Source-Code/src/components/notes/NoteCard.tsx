@@ -1,8 +1,11 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
-import { SyncStateBadge } from '@/components/ui/Badge';
-import { colors, radius, spacing } from '@/constants/theme';
+import { Badge, SyncStateBadge } from '@/components/ui/Badge';
+import { radius, spacing } from '@/constants/theme';
+import { LOCAL_GUEST_USER_ID } from '@/db/local-user';
 import { formatDateShort } from '@/lib/date';
+import { useTheme } from '@/theme/ThemeContext';
 import type { NoteListItem } from '@/types';
 
 export function NoteCard({
@@ -12,25 +15,49 @@ export function NoteCard({
   note: NoteListItem;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
   const preview = note.body.length > 140 ? `${note.body.slice(0, 140)}…` : note.body;
+  const isGuestNote = note.userId === LOCAL_GUEST_USER_ID;
+
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`Open note ${note.title || note.plantCommonName || 'Field note'}`}
+      style={({ pressed }) => [
+        styles.card,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+        pressed && { backgroundColor: colors.surfaceAlt },
+      ]}
     >
       <View style={styles.headerRow}>
-        <Text style={styles.plantName} numberOfLines={1}>
+        <Text style={[styles.plantName, { color: colors.primaryDark }]} numberOfLines={1}>
           {note.plantCommonName || 'Unknown plant'}
         </Text>
-        <SyncStateBadge state={note.syncState} />
+        {isGuestNote ? (
+          <Badge label="On this device" tone="success" />
+        ) : (
+          <SyncStateBadge state={note.syncState} />
+        )}
       </View>
-      {note.title ? <Text style={styles.title}>{note.title}</Text> : null}
-      <Text style={styles.body}>{preview}</Text>
+      {note.title ? <Text style={[styles.title, { color: colors.text }]}>{note.title}</Text> : null}
+      <Text style={[styles.body, { color: colors.text }]}>{preview}</Text>
       <View style={styles.footer}>
-        <Text style={styles.meta}>
-          {note.locationText ? `${note.locationText} • ` : ''}
-          {formatDateShort(note.observedAt) || formatDateShort(note.updatedAt)}
-        </Text>
+        <View style={styles.metaLeft}>
+          {note.locationText ? (
+            <>
+              <Ionicons name="location-outline" size={13} color={colors.textMuted} />
+              <Text style={[styles.meta, { color: colors.textMuted }]} numberOfLines={1}>
+                {note.locationText}
+              </Text>
+            </>
+          ) : null}
+          <Text style={[styles.meta, { color: colors.textMuted }]}>
+            {note.locationText ? '• ' : ''}
+            {formatDateShort(note.observedAt) || formatDateShort(note.updatedAt)}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
       </View>
     </Pressable>
   );
@@ -38,15 +65,10 @@ export function NoteCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
     padding: spacing.lg,
     marginBottom: spacing.md,
-  },
-  pressed: {
-    backgroundColor: colors.surfaceAlt,
   },
   headerRow: {
     flexDirection: 'row',
@@ -58,25 +80,31 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '700',
-    color: colors.primaryDark,
   },
   title: {
     fontSize: 17,
     fontWeight: '700',
-    color: colors.text,
-    marginTop: spacing.xs,
+    marginTop: spacing.xs + 2,
   },
   body: {
     fontSize: 14,
-    color: colors.text,
-    lineHeight: 20,
-    marginTop: spacing.xs,
+    lineHeight: 21,
+    marginTop: spacing.xs + 2,
   },
   footer: {
-    marginTop: spacing.sm,
+    marginTop: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  metaLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   meta: {
     fontSize: 12,
-    color: colors.textMuted,
   },
 });

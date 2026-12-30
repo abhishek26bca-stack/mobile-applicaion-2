@@ -1,16 +1,27 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { Link } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
 
-import { colors, spacing } from '@/constants/theme';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { AppHeader } from '@/components/ui/AppHeader';
+import { spacing } from '@/constants/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function NotFoundScreen() {
+  const { colors } = useTheme();
+  const router = useRouter();
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Page not found</Text>
-      <Text style={styles.message}>This screen does not exist or is no longer available.</Text>
-      <Link href="/" style={styles.link}>
-        Go back to the app
-      </Link>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AppHeader title="Page not found" showBack />
+      <View style={styles.body}>
+        <EmptyState
+          icon="compass-outline"
+          title="We couldn’t find that trail"
+          message="This screen does not exist or is no longer available."
+          actionLabel="Go to Home"
+          onAction={() => router.replace('/(tabs)')}
+        />
+      </View>
     </View>
   );
 }
@@ -18,26 +29,10 @@ export default function NotFoundScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
-    alignItems: 'center',
+  },
+  body: {
+    flex: 1,
     justifyContent: 'center',
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  message: {
-    fontSize: 14,
-    color: colors.textMuted,
-    textAlign: 'center',
-  },
-  link: {
-    marginTop: spacing.md,
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.primary,
+    padding: spacing.lg,
   },
 });

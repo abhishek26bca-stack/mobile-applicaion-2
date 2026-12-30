@@ -1,10 +1,11 @@
 import { Redirect, Stack } from 'expo-router';
 
 import { LoadingScreen } from '@/components/feedback/LoadingScreen';
-import { colors } from '@/constants/theme';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function AdminLayout() {
+  const { colors } = useTheme();
   const { role, isLoading, session } = useAuth();
 
   if (isLoading) {
@@ -12,7 +13,7 @@ export default function AdminLayout() {
   }
 
   if (!session || role !== 'admin') {
-    return <Redirect href="/(tabs)/plants" />;
+    return <Redirect href="/(tabs)/explore" />;
   }
 
   return (
@@ -21,6 +22,7 @@ export default function AdminLayout() {
         headerStyle: { backgroundColor: colors.surface },
         headerTitleStyle: { color: colors.text, fontWeight: '700' },
         headerTintColor: colors.primaryDark,
+        headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.background },
       }}
     >

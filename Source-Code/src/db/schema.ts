@@ -1,5 +1,5 @@
 export const DATABASE_NAME = 'native-plant-finder.db';
-export const DATABASE_VERSION = 1;
+export const DATABASE_VERSION = 2;
 
 export const MIGRATION_001_SQL = `
 CREATE TABLE IF NOT EXISTS plants_local (
@@ -91,4 +91,12 @@ CREATE TABLE IF NOT EXISTS sync_state (
   value TEXT NOT NULL,
   PRIMARY KEY (user_id, key)
 );
+`;
+
+export const MIGRATION_002_SQL = `
+ALTER TABLE plants_local ADD COLUMN sunlight TEXT;
+ALTER TABLE plants_local ADD COLUMN soil TEXT;
+ALTER TABLE plants_local ADD COLUMN water TEXT;
+ALTER TABLE plants_local ADD COLUMN growing_conditions TEXT;
+CREATE INDEX IF NOT EXISTS idx_plants_local_sunlight ON plants_local(sunlight);
 `;

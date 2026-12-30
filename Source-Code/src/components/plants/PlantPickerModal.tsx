@@ -1,14 +1,18 @@
 import { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
-import { colors, radius, spacing } from '@/constants/theme';
+import { radius, spacing } from '@/constants/theme';
 import { listPlantsLocal } from '@/db/repositories/plants-repository';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
+import { useTheme } from '@/theme/ThemeContext';
 import type { Plant } from '@/types';
+
+import { PlantImage } from './PlantImage';
 
 export function PlantPickerModal({
   visible,
@@ -23,6 +27,8 @@ export function PlantPickerModal({
   onSelect: (plant: Plant) => void;
   onClose: () => void;
 }) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const db = useSQLiteContext();
   const [query, setQuery] = useState('');
 
@@ -36,8 +42,9 @@ export function PlantPickerModal({
     if (plants.length === 0) {
       return (
         <EmptyState
+          icon="search-outline"
           title="No plants found"
-          message="Try a different search, or sync the plant catalog while online."
+          message="Try a different common name, scientific name, or family."
         />
       );
     }
@@ -54,23 +61,47 @@ export function PlantPickerModal({
                 onSelect(item);
                 onClose();
               }}
-              style={[styles.option, isSelected && styles.selectedOption]}
+              style={[
+                styles.option,
+                {
+                  backgroundColor: isSelected ? colors.primarySoft : colors.surface,
+                  borderColor: isSelected ? colors.primary : colors.border,
+                },
+              ]}
             >
-              <Text style={styles.optionTitle}>{item.commonName}</Text>
-              <Text style={styles.optionSubtitle}>{item.scientificName}</Text>
+              <PlantImage
+                plantId={item.id}
+                imageUrl={item.imageUrl}
+                style={styles.thumb}
+                borderRadius={radius.sm}
+                iconSize={20}
+              />
+              <View style={styles.optionText}>
+                <Text style={[styles.optionTitle, { color: colors.text }]}>
+                  {item.commonName}
+                </Text>
+                <Text style={[styles.optionSubtitle, { color: colors.textMuted }]}>
+                  {item.scientificName}
+                </Text>
+              </View>
             </Pressable>
           );
         }}
       />
     );
-  }, [plants, selectedPlantId, onSelect, onClose]);
+  }, [plants, selectedPlantId, onSelect, onClose, colors]);
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          { backgroundColor: colors.background, paddingTop: Math.max(insets.top, spacing.lg) },
+        ]}
+      >
         <View style={styles.header}>
-          <Text style={styles.title}>Choose a plant</Text>
-          <Button label="Close" variant="ghost" onPress={onClose} />
+          <Text style={[styles.title, { color: colors.text }]}>Choose a plant</Text>
+          <Button label="Close" variant="ghost" size="sm" onPress={onClose} />
         </View>
         <View style={styles.searchBox}>
           <TextField
@@ -78,6 +109,7 @@ export function PlantPickerModal({
             placeholder="Search common or scientific name"
             value={query}
             onChangeText={setQuery}
+            leftIcon="search-outline"
           />
         </View>
         <View style={styles.list}>{content}</View>
@@ -89,8 +121,6 @@ export function PlantPickerModal({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
-    paddingTop: spacing.xxl,
   },
   header: {
     flexDirection: 'row',
@@ -101,7 +131,6 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '700',
-    color: colors.text,
   },
   searchBox: {
     paddingHorizontal: spacing.lg,
@@ -110,28 +139,31 @@ const styles = StyleSheet.create({
   list: {
     flex: 1,
     paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
   },
   option: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
     padding: spacing.md,
     marginBottom: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
   },
-  selectedOption: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primarySoft,
+  thumb: {
+    width: 44,
+    height: 44,
+  },
+  optionText: {
+    flex: 1,
+    gap: 2,
   },
   optionTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: colors.text,
   },
   optionSubtitle: {
     fontSize: 13,
     fontStyle: 'italic',
-    color: colors.textMuted,
-    marginTop: 2,
   },
 });

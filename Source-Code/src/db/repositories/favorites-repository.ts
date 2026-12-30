@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { Favorite, PlantListItem } from '@/types';
 import { nowIso } from '@/lib/date';
+import { isGuestUserId } from '../local-user';
 import { notifyDataChanged, runDbTransaction } from '../sqlite';
 import { mapFavoriteRow, mapPlantRow, type FavoriteRow, type PlantRow } from './mappers';
 import { enqueueMutationInner } from './outbox-repository';
@@ -22,28 +23,33 @@ export async function setFavoriteLocal(
 ): Promise<void> {
   await runDbTransaction(db, async () => {
     const now = nowIso();
+    const isGuest = isGuestUserId(userId);
+    const syncState = isGuest ? 'synced' : 'pending';
     await db.runAsync(
       `INSERT INTO favorites_local (
         user_id, plant_id, created_at, updated_at, deleted_at, sync_state
-      ) VALUES (?, ?, ?, ?, ?, 'pending')
+      ) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id, plant_id) DO UPDATE SET
         deleted_at = excluded.deleted_at,
         updated_at = excluded.updated_at,
-        sync_state = 'pending'`,
+        sync_state = excluded.sync_state`,
       userId,
       plantId,
       now,
       now,
-      active ? null : now
+      active ? null : now,
+      syncState
     );
-    await enqueueMutationInner(db, {
-      userId,
-      entityType: 'favorite',
-      entityId: plantId,
-      operation: active ? 'create' : 'delete',
-      payload: { plant_id: plantId, active },
-      baseUpdatedAt: null,
-    });
+    if (!isGuest) {
+      await enqueueMutationInner(db, {
+        userId,
+        entityType: 'favorite',
+        entityId: plantId,
+        operation: active ? 'create' : 'delete',
+        payload: { plant_id: plantId, active },
+        baseUpdatedAt: null,
+      });
+    }
   });
   notifyDataChanged();
 }

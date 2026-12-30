@@ -19,6 +19,10 @@ export interface PlantRow {
   habitat: string | null;
   bloom_season: string | null;
   image_url: string | null;
+  sunlight?: string | null;
+  soil?: string | null;
+  water?: string | null;
+  growing_conditions?: string | null;
   is_published: number;
   created_at: string;
   updated_at: string;
@@ -65,6 +69,10 @@ export function mapPlantRow(row: PlantRow): Plant {
     habitat: row.habitat,
     bloomSeason: row.bloom_season,
     imageUrl: row.image_url,
+    sunlight: row.sunlight ?? null,
+    soil: row.soil ?? null,
+    water: row.water ?? null,
+    growingConditions: row.growing_conditions ?? null,
     isPublished: Boolean(row.is_published),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
