@@ -9,6 +9,7 @@ import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingScreen } from '@/components/feedback/LoadingScreen';
+import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { spacing } from '@/constants/theme';
 import { DATABASE_NAME } from '@/db/schema';
 import { migrateDbIfNeeded } from '@/db/sqlite';
@@ -71,19 +72,21 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <Suspense fallback={<LoadingScreen label="Opening offline database…" />}>
-          <SQLiteProvider
-            databaseName={DATABASE_NAME}
-            onInit={initializeDatabase}
-            useSuspense
-          >
-            <AuthProvider>
-              <SyncProvider>
-                <RootNavigator />
-              </SyncProvider>
-            </AuthProvider>
-          </SQLiteProvider>
-        </Suspense>
+        <WelcomeScreen>
+          <Suspense fallback={<LoadingScreen label="Opening offline database…" />}>
+            <SQLiteProvider
+              databaseName={DATABASE_NAME}
+              onInit={initializeDatabase}
+              useSuspense
+            >
+              <AuthProvider>
+                <SyncProvider>
+                  <RootNavigator />
+                </SyncProvider>
+              </AuthProvider>
+            </SQLiteProvider>
+          </Suspense>
+        </WelcomeScreen>
       </ThemeProvider>
     </SafeAreaProvider>
   );
