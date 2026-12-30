@@ -190,7 +190,7 @@ const styles = StyleSheet.create({
   },
   appLayer: {
     flex: 1,
-    zIndex: 1,
+    zIndex: 2,
   },
   overlay: {
     ...StyleSheet.absoluteFill,
